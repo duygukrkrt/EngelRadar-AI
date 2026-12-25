@@ -1,14 +1,28 @@
 import streamlit as st
 import pandas as pd
 from PIL import Image
-import google.generativeai as genai
+from google import genai
+import html
+import os
 import random
+import re
 from datetime import datetime
 
 # --- GEMINI API AYARI ---
-API_KEY = "BURAYA_API_KEY_YAZIN"
-if API_KEY != "BURAYA_API_KEY_YAZIN":
-    genai.configure(api_key=API_KEY)
+# Anahtar koda yazılmaz, GEMINI_API_KEY ortam değişkeninden okunur.
+API_KEY = os.environ.get("GEMINI_API_KEY", "")
+MODEL = "gemini-3.8-flash"
+
+def analiz_oku(metin):
+    """Modelin cevabından sorun adını ve 1-5 arası risk puanını çıkarır."""
+    sorun, risk = "Altyapı / Kamusal Engel", 4
+    for line in metin.split('\n'):
+        if "SORUN:" in line:
+            sorun = line.split("SORUN:")[1].split("RİSK:")[0].strip(" *[]") or sorun
+        if "RİSK:" in line:
+            puan = re.search(r"\b[1-5]\b", line.split("RİSK:")[1])
+            if puan: risk = int(puan.group())
+    return sorun, risk
 
 st.set_page_config(page_title="EngelRadar AI", page_icon="♿", layout="wide")
 
@@ -187,7 +201,7 @@ if sayfa.startswith("🧑"):
 
         if foto is not None:
             image = Image.open(foto)
-            st.image(image, caption="Yüklenen Görsel", use_container_width=True)
+            st.image(image, caption="Yüklenen Görsel", width="stretch")
 
         if gonder:
             if not foto or not konum:
@@ -195,21 +209,16 @@ if sayfa.startswith("🧑"):
             else:
                 with st.spinner("Yapay zeka görseli ve konumu analiz ediyor..."):
                     try:
-                        model = genai.GenerativeModel('gemini-1.5-flash')
+                        if not API_KEY:
+                            raise RuntimeError("GEMINI_API_KEY tanımlı değil")
                         prompt = "Bu kamusal alan sorununu analiz et. SORUN: [Kısa sorun adı] RİSK: [1-5 arası rakam]"
-                        response = model.generate_content([prompt, image])
-                        ai_text = response.text
-                        
-                        sorun_turu = "Altyapı / Kamusal Engel"
-                        risk_puani = 4
-                        for line in ai_text.split('\n'):
-                            if "SORUN:" in line: sorun_turu = line.split("SORUN:")[1].strip()
-                            if "RİSK:" in line:
-                                try: risk_puani = int(''.join(filter(str.isdigit, line.split("RİSK:")[1])))
-                                except: risk_puani = 4
-                    except Exception:
+                        response = genai.Client(api_key=API_KEY).models.generate_content(model=MODEL, contents=[prompt, image])
+                        sorun_turu, risk_puani = analiz_oku(response.text)
+                    except Exception as hata:
+                        print(f"Gemini analizi yapılamadı: {hata}")
                         sorun_turu = "Bozuk Kaldırım ve Geçit Engeli"
                         risk_puani = 4
+                        st.warning("Yapay zeka analizi yapılamadı. Aşağıdaki kayıt örnek sonuçla (simülasyon modu) oluşturuldu.")
 
                     takip_no = f"ENG-{random.randint(100000, 999999)}"
                     bugun = datetime.now().strftime('%d.%m.%Y')
@@ -258,6 +267,10 @@ else:
     </div>
     """, unsafe_allow_html=True)
 
+    # Buton mesajı sayfa yenilendikten sonra gösterilir, yoksa hiç görünmez.
+    if 'mesaj' in st.session_state:
+        st.success(st.session_state.pop('mesaj'))
+
     toplam_bildirim = len(st.session_state['kayitlar'])
     kritik_sayisi = sum(1 for k in st.session_state['kayitlar'] if k['puan'] >= 4)
     cozulen_sayisi = sum(1 for k in st.session_state['kayitlar'] if k['durum'] == "Çözüldü")
@@ -300,8 +313,8 @@ else:
         # Tablo Görünümü
         satirlar = ""
         for k in st.session_state['kayitlar']:
-            satirlar += (f"<tr><td class='mono'>{k['no']}</td><td>{k['tarih']}</td><td><b>{k['kat']}</b></td>"
-                         f"<td>{k['konum']}</td><td>{risk_rozet(k['puan'])}</td><td>{durum_rozet(k['durum'])}</td></tr>")
+            satirlar += (f"<tr><td class='mono'>{k['no']}</td><td>{k['tarih']}</td><td><b>{html.escape(k['kat'])}</b></td>"
+                         f"<td>{html.escape(k['konum'])}</td><td>{risk_rozet(k['puan'])}</td><td>{durum_rozet(k['durum'])}</td></tr>")
         st.markdown(f"""
         <table class="tbl">
             <tr><th>Takip No</th><th>Tarih</th><th>Kategori</th><th>Konum</th><th>Risk</th><th>Durum</th></tr>
@@ -327,12 +340,12 @@ else:
         with col_islem1:
             if st.button("🚀 Saha Ekibi Yönlendir"):
                 secilen_kayit['durum'] = "Saha Ekibi Yönlendirildi"
-                st.success(f"{secilen_no} nolu bildirim için saha ekipleri yönlendirildi!")
+                st.session_state['mesaj'] = f"{secilen_no} nolu bildirim için saha ekipleri yönlendirildi!"
                 st.rerun()
         with col_islem2:
             if st.button("✅ Çözüldü Olarak İşaretle"):
                 secilen_kayit['durum'] = "Çözüldü"
-                st.success(f"{secilen_no} nolu bildirim çözüldü olarak güncellendi!")
+                st.session_state['mesaj'] = f"{secilen_no} nolu bildirim çözüldü olarak güncellendi!"
                 st.rerun()
                 
         st.markdown('</div>', unsafe_allow_html=True)
