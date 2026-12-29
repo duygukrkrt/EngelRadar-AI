@@ -24,7 +24,7 @@ Hacktoberfest Hackathon'unda (MLH x GDG) 6 saatte takım olarak geliştirildi.
 **Vatandaş hesabı (bildirim yapmak için gerekir)**
 
 - Ad, soyad, şifre ve e-posta veya telefondan en az biriyle üyelik
-- Kendi bildirimlerini ve durumlarını tek sayfada görme
+- Kendi bildirimlerini ve durumlarını Vatandaş Portalı içinde görme
 - Hesabı silme
 
 **Bildirim takibi**

@@ -76,9 +76,14 @@ def test_eski_veritabani_kayitlari_korunur(tmp_path):
     assert k.foto("ENG-1") == b"\x01"
 
 
+def bolum_sec(at, ad):
+    at.button_group[0].set_value(ad).run()
+    assert not at.exception
+
+
 def test_uye_yalnizca_kendi_bildirimlerini_gorur():
     Kayitlar().ekle("Başkasının", "", "Test", None, 1, None)
-    at = ac("Hesabım")
+    at = ac()
     for etiket, deger in [("Ad", "Ayşe"), ("Soyad", "Işık"), ("Telefon", "05321234567")]:
         next(a for a in at.text_input if a.label == etiket).set_value(deger)
     alan(at, "Şifre belirleyin").set_value(SIFRE)
@@ -87,13 +92,14 @@ def test_uye_yalnizca_kendi_bildirimlerini_gorur():
     assert "aynı değil" in at.error[0].value
     alan(at, "Şifre tekrar").set_value(SIFRE)
     dugme(at, "Üye Ol").click().run()
-    assert not at.exception and "Henüz bildiriminiz yok" in at.info[0].value
+    bolum_sec(at, "📋 Bildirimlerim")
+    assert "Henüz bildiriminiz yok" in at.info[0].value
 
-    at.sidebar.radio[0].set_value("🧑 Vatandaş Portalı").run()
+    bolum_sec(at, "📝 Bildirim Yap")
     analize_gonder(at=at)
     alan(at, "Sorun").set_value("Benim bildirimim")
     dugme(at, "Bildirimi Kaydet").click().run()
-    at.sidebar.radio[0].set_value("👤 Hesabım").run()
+    bolum_sec(at, "📋 Bildirimlerim")
     assert len(at.selectbox[0].options) == 1
 
     dugme(at, "Çıkış").click().run()
@@ -111,11 +117,11 @@ def test_hesap_silinince_bildirim_sahipsiz_kalir(uyeler):
 def test_giris_hatirlanir_ve_cikista_biter(uyeler, monkeypatch):
     anahtar = uyeler.oturum_baslat(uyeler.uye_ol("Ayşe", "Işık", "a@b.co", "", SIFRE))
     monkeypatch.setattr("streamlit.runtime.context.ContextProxy.cookies", {"engelradar_oturum": anahtar})
-    at, ikinci_sekme = ac("Hesabım"), ac("Hesabım")
-    assert "Bildirimlerim" in [b.value for b in at.subheader]
+    at, ikinci_sekme = ac(), ac()
+    assert at.file_uploader
     dugme(at, "Çıkış").click().run()
     assert not at.exception and uyeler.oturum_uyesi(anahtar) is None
-    for sayfa in (at.run(), ikinci_sekme.run(), ac("Hesabım")):
+    for sayfa in (at.run(), ikinci_sekme.run(), ac()):
         assert dugme(sayfa, "Giriş Yap") and "kullanici_id" not in sayfa.session_state
 
 

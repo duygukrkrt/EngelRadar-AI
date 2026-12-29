@@ -16,7 +16,7 @@ from engelradar.kayit import COZULDU, INCELEMEDE, YONLENDIRILDI, Kayitlar, tarih
 from engelradar.uyelik import EN_KISA_SIFRE, EN_UZUN_SIFRE, OTURUM_GUNU, Uyeler, UyelikHatasi
 
 VATANDAS, TAKIP, PANEL = "🧑 Vatandaş Portalı", "🔎 Bildirim Takibi", "🏛️ Belediye Paneli"
-HESAP = "👤 Hesabım"
+BILDIR, BILDIRIMLERIM = "📝 Bildirim Yap", "📋 Bildirimlerim"
 CEREZ = "engelradar_oturum"
 
 
@@ -49,6 +49,11 @@ def vatandas_sayfasi(kayitlar):
                "Şehri gör, engeli bildir,<br><em>değişime ortak ol.</em>",
                "Fotoğrafı yükleyin; yapay zekâ sorunu ve risk puanını önersin, dilekçeniz hazırlansın.")
 
+    uye = giren_uye(kayitlar)
+    if uye and uye_menusu(kayitlar, uye) == BILDIRIMLERIM:
+        uye_bildirimleri(kayitlar, uye)
+        return
+
     sol, sag = st.columns([1.6, 1], gap="large")
     with sag:
         st.html("""
@@ -60,13 +65,25 @@ def vatandas_sayfasi(kayitlar):
             <div class="step"><div class="num">4</div><div><b>Belediyeye gönderin</b><small>Konumdaki belediyeye tek dokunuşla gider.</small></div></div>
         </div>""")
     with sol:
-        if not giren_uye(kayitlar):
+        if not uye:
             st.subheader("Bildirim yapmak için giriş yapın")
             uyelik_sekmeleri(kayitlar)
         elif "son_kayit" in st.session_state:
             kayit_sonucu(kayitlar)
         else:
             bildirim_formu(kayitlar)
+
+
+def uye_menusu(kayitlar, uye):
+    """Üyenin adını ve çıkış düğmesini gösterir, seçilen bölümü döndürür."""
+    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        secim = st.segmented_control("Bölüm", [BILDIR, BILDIRIMLERIM], default=BILDIR, required=True,
+                                     label_visibility="collapsed")
+        with st.container(horizontal=True, width="content", vertical_alignment="center"):
+            st.text(f"👤 {uye['ad']} {uye['soyad']}", width="content")
+            if st.button("Çıkış Yap"):
+                oturum_kapat(Uyeler(kayitlar))
+    return secim
 
 
 def kayit_sonucu(kayitlar):
@@ -293,17 +310,7 @@ def takip_sayfasi(kayitlar):
     gecmis_goster(kayitlar, kayit["no"])
 
 
-# ================================================================ HESABIM
-def hesap_sayfasi(kayitlar):
-    ust_baslik("VATANDAŞ HESABI", "Bildirimleriniz <em>tek yerde.</em>",
-               "E-posta adresiniz veya telefon numaranızla giriş yapın.")
-    uye = giren_uye(kayitlar)
-    if uye:
-        uye_bildirimleri(kayitlar, uye)
-        return
-    uyelik_sekmeleri(kayitlar)
-
-
+# ================================================================ ÜYELİK
 def uyelik_sekmeleri(kayitlar):
     giris, kayit = st.tabs(["Giriş Yap", "Üye Ol"])
     with giris:
@@ -400,12 +407,10 @@ def uye_bildirimleri(kayitlar, uye):
             st.session_state.pop("gonderim_hatasi", None)
         gonderim_bolumu(kayitlar, next(k for k in liste if k["no"] == no))
     else:
-        st.info("Henüz bildiriminiz yok. Vatandaş Portalı sayfasından ilk bildiriminizi yapabilirsiniz.")
+        st.info('Henüz bildiriminiz yok. "Bildirim Yap" bölümünden ilk bildiriminizi yapabilirsiniz.')
     st.divider()
     st.subheader("Hesap")
     st.text(f"{uye['ad']} {uye['soyad']}\n" + "\n".join(filter(None, (uye["eposta"], uye["telefon"]))))
-    if st.button("Çıkış Yap"):
-        oturum_kapat(Uyeler(kayitlar))
     with st.expander("Hesabımı sil"):
         st.write("Adınız, iletişim bilgileriniz ve şifreniz silinir. Bildirimleriniz ve fotoğrafları "
                  "adınıza bağlı olmadan kalır.")
@@ -524,9 +529,8 @@ oturumu_hatirla(Uyeler(kayitlar))
 with st.sidebar:
     st.html('<div class="brand">♿ Engel<span>Radar</span> AI</div>'
             '<div class="tag">Kentsel erişilebilirlik bildirimi</div>')
-    sayfa = st.radio("Sayfa", [VATANDAS, HESAP, TAKIP, PANEL], label_visibility="collapsed")
+    sayfa = st.radio("Sayfa", [VATANDAS, TAKIP, PANEL], label_visibility="collapsed")
     st.divider()
     st.caption("Prototip" if eposta.gercek_mi() else "Prototip. Test modunda belediyeye e-posta gitmez.")
 
-{VATANDAS: vatandas_sayfasi, HESAP: hesap_sayfasi,
- TAKIP: takip_sayfasi, PANEL: panel_sayfasi}[sayfa](kayitlar)
+{VATANDAS: vatandas_sayfasi, TAKIP: takip_sayfasi, PANEL: panel_sayfasi}[sayfa](kayitlar)
