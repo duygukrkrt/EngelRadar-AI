@@ -1,9 +1,11 @@
 import io
 import json
+import socket
 from types import SimpleNamespace
 
 import pytest
 from conftest import resim
+from google.genai import errors
 from PIL import Image
 
 from engelradar import adres
@@ -113,3 +115,36 @@ def test_adres_servisi_calismazsa_none(monkeypatch):
     monkeypatch.setattr(adres, "_sakli", {})
     monkeypatch.setattr(adres.urllib.request, "urlopen", ac)
     assert adres.adres_bul((41, 33)) is None
+
+
+@pytest.mark.parametrize("hata, beklenen", [
+    (errors.ClientError(401, {"error": {"message": "x", "status": "UNAUTHENTICATED"}}), "anahtarını kabul etmedi"),
+    (errors.ClientError(400, {"error": {"message": "x", "details": [{"reason": "API_KEY_INVALID"}]}}),
+     "anahtarını kabul etmedi"),
+    (errors.ClientError(429, {"error": {"message": "x"}}), "sınırı doldu"),
+    (errors.ServerError(503, {"error": {"message": "x"}}), "yoğun"),
+])
+def test_analiz_hatasi_nedenini_soyler(hata, beklenen):
+    with pytest.raises(AnalizHatasi, match=beklenen):
+        analiz_et(b"", istemci(hata))
+
+
+def test_anahtar_gunluge_yazilmaz(monkeypatch, capsys):
+    monkeypatch.setenv("GEMINI_API_KEY", ' "AQ.gizli" ')
+    with pytest.raises(AnalizHatasi) as hata:
+        analiz_et(b"", istemci(RuntimeError("istek AQ.gizli ile gitti")))
+    assert "gizli" not in capsys.readouterr().out + str(hata.value)
+
+
+@pytest.mark.parametrize("dinle, beklenen", [(False, "bağlanılamadı"), (True, "zamanında")])
+def test_baglanti_hatasi_nedenini_soyler(monkeypatch, dinle, beklenen):
+    """Gerçek Gemini istemcisini kapalı ve cevap vermeyen bir adresle dener."""
+    monkeypatch.setenv("GEMINI_API_KEY", "deneme")
+    monkeypatch.setattr("engelradar.analiz.ZAMAN_ASIMI_MS", 500)
+    with socket.socket() as soket:
+        soket.bind(("127.0.0.1", 0))
+        if dinle:
+            soket.listen()
+        monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"http://127.0.0.1:{soket.getsockname()[1]}")
+        with pytest.raises(AnalizHatasi, match=beklenen):
+            analiz_et(b"foto")

@@ -30,7 +30,7 @@ Hacktoberfest Hackathon'unda (MLH x GDG) 6 saatte takım olarak geliştirildi.
 - "İncelemeye Al", "Saha Ekibi Yönlendir" ve "Çözüldü Olarak İşaretle" düğmeleri
 - İsteğe bağlı şifre
 
-**Yapay zekâ çalışmazsa** uygulama durmaz ve sonuç uydurmaz. Kullanıcı sorunu ve risk puanını kendisi yazar.
+**Yapay zekâ çalışmazsa** uygulama durmaz, sonuç uydurmaz ve nedenini ekranda söyler. Kullanıcı sorunu ve risk puanını kendisi yazar.
 
 ![Belediye paneli](docs/belediye-paneli.png)
 
