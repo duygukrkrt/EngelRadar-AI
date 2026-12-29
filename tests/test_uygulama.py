@@ -1,0 +1,97 @@
+"""Uygulamayı kullanıcı gibi baştan sona dener."""
+
+from pathlib import Path
+
+import pytest
+from conftest import resim
+from streamlit.testing.v1 import AppTest
+
+import engelradar.analiz
+from engelradar.analiz import Analiz
+from engelradar.kayit import Kayitlar
+
+UYGULAMA = str(Path(__file__).parent.parent / "app04.py")
+
+
+def ac(sayfa=None):
+    at = AppTest.from_file(UYGULAMA, default_timeout=30).run()
+    if sayfa:
+        at.sidebar.radio[0].set_value(next(s for s in at.sidebar.radio[0].options if sayfa in s)).run()
+    assert not at.exception
+    return at
+
+
+def dugme(at, ad):
+    return next(b for b in at.button if ad in b.label)
+
+
+def alan(at, etiket):
+    return next(a for a in at.text_input if etiket in a.label)
+
+
+def analize_gonder(konum="Test Sok.", foto=None):
+    at = ac()
+    at.file_uploader[0].upload("a.png", foto or resim(), "image/png")
+    alan(at, "Konum").set_value(konum)
+    dugme(at, "Analiz Et").click().run()
+    assert not at.exception
+    return at
+
+
+def test_bildirim_onaylanir_kaydedilir_ve_panelde_gorunur(monkeypatch):
+    monkeypatch.setattr(engelradar.analiz, "analiz_et", lambda foto: Analiz(
+        sorun_var=True, sorun="<b>Çukur</b>", aciklama="Yol çökmüş", risk=2))
+    at = analize_gonder()
+    assert len(Kayitlar().listele()) == 3  # Onaydan önce kayıt oluşmaz.
+    at.slider[0].set_value(5)
+    dugme(at, "Bildirimi Kaydet").click().run()
+    kayit = Kayitlar().listele()[0]
+    assert (kayit["sorun"], kayit["risk"]) == ("<b>Çukur</b>", 5)
+    assert kayit["no"] in at.success[0].value
+    assert "belediyeye bağlı değil" in at.info[0].value
+
+    panel = ac("Belediye")
+    tablo = " ".join(h.proto.body for h in panel.get("html"))
+    assert "&lt;b&gt;Çukur" in tablo and "<b>Çukur</b>" not in tablo.replace("<b>&lt;", "")
+    dugme(panel, "Çözüldü").click().run()
+    assert not panel.exception
+
+    takip = ac("Takibi")
+    takip.text_input[0].set_value(kayit["no"].lower()).run()
+    assert "Çözüldü" in " ".join(h.proto.body for h in takip.get("html"))
+
+
+def test_analiz_yoksa_kullanici_kendisi_yazar():
+    at = analize_gonder()
+    assert "kendiniz yazabilirsiniz" in at.warning[0].value
+    dugme(at, "Bildirimi Kaydet").click().run()
+    assert len(Kayitlar().listele()) == 3  # Boş sorun kaydedilmez.
+    alan(at, "Sorun").set_value("Kapalı rampa")
+    dugme(at, "Bildirimi Kaydet").click().run()
+    assert Kayitlar().listele()[0]["sorun"] == "Kapalı rampa"
+
+
+@pytest.mark.parametrize("konum, foto", [("   ", None), ("Test", b"bozuk")])
+def test_eksik_bilgiyle_analiz_baslamaz(konum, foto):
+    at = analize_gonder(konum, foto)
+    assert "Lütfen" in at.warning[0].value
+    assert not at.slider
+
+
+def test_panel_sifresi(monkeypatch):
+    assert "şifresi tanımlı değil" in ac("Belediye").warning[0].value
+    monkeypatch.setenv("ENGELRADAR_PANEL_SIFRESI", "gizli-ş")
+    at = ac("Belediye")
+    assert not at.selectbox
+    at.text_input[0].set_value("yanlış")
+    dugme(at, "Giriş").click().run()
+    assert at.error and not at.selectbox
+    at.text_input[0].set_value("gizli-ş")
+    dugme(at, "Giriş").click().run()
+    assert at.selectbox
+
+
+def test_ornekler_silinince_panel_bos_acilir():
+    at = ac("Belediye")
+    dugme(at, "Örnek").click().run()
+    assert not at.exception and "Henüz bildirim yok" in at.info[0].value

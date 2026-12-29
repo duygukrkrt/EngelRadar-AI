@@ -6,26 +6,36 @@
 
 Hacktoberfest Hackathon'unda (MLH x GDG) 6 saatte takım olarak geliştirildi.
 
+![Vatandaş portalı](docs/vatandas-portali.png)
+
 ## Özellikler
 
 **Vatandaş portalı**
 
-- Fotoğraf ve konum ile sorun bildirme
-- Gemini ile sorun adını ve 1-5 arası risk puanını çıkarma
-- Bildirime göre dilekçe metni ve `ENG-XXXXXX` biçiminde takip numarası oluşturma
+- Fotoğraf yükleme, adres yazma ve konumu haritadan veya telefonun konumundan seçme
+- Fotoğrafta konum bilgisi varsa haritada otomatik işaretleme
+- Gemini ile sorun adı, açıklama ve 1-5 arası risk puanı önerisi
+- Kaydetmeden önce öneriyi düzeltme
+- Dilekçe metnini indirme ve `ENG-XXXXXX` biçiminde takip numarası
+
+**Bildirim takibi**
+
+- Takip numarasıyla güncel durumu ve durum geçmişini görme
 
 **Belediye paneli**
 
 - Toplam, kritik ve çözülen bildirim sayıları
-- Bildirim tablosu ve seçilen bildirimin dilekçe metni
-- "Saha Ekibi Yönlendir" ve "Çözüldü Olarak İşaretle" düğmeleri
-- Örnek noktalarla risk haritası
+- Bütün bildirimlerin haritası, tablosu, fotoğrafı ve dilekçesi
+- "İncelemeye Al", "Saha Ekibi Yönlendir" ve "Çözüldü Olarak İşaretle" düğmeleri
+- İsteğe bağlı şifre
 
-**Simülasyon modu:** API anahtarı yoksa veya Gemini cevap vermezse uygulama durmaz. Kayıt hazır bir örnek sonuçla oluşturulur ve ekranda bunu söyleyen bir uyarı çıkar.
+**Yapay zekâ çalışmazsa** uygulama durmaz ve sonuç uydurmaz. Kullanıcı sorunu ve risk puanını kendisi yazar.
+
+![Belediye paneli](docs/belediye-paneli.png)
 
 ## Kurulum
 
-Python 3.10 veya üstü gerekir.
+Python 3.11 veya üstü gerekir.
 
 ```bash
 git clone https://github.com/duygukrkrt/EngelRadar-AI.git
@@ -33,14 +43,21 @@ cd EngelRadar-AI
 pip install -r requirements.txt
 ```
 
-Gerçek analiz için [Google AI Studio](https://aistudio.google.com/apikey)'dan bir anahtar al ve ortam değişkeni olarak tanımla. Anahtarı koda yazma.
+Ayarlar ortam değişkenleriyle yapılır. İkisi de isteğe bağlıdır. Anahtarı ve şifreyi koda yazma.
+
+| Değişken | Ne işe yarar |
+| --- | --- |
+| `GEMINI_API_KEY` | Fotoğraf analizi. [Google AI Studio](https://aistudio.google.com/apikey)'dan alınır. |
+| `ENGELRADAR_PANEL_SIFRESI` | Belediye panelinin şifresi. Tanımlı değilse paneli herkes açabilir. |
 
 ```bash
 # Windows (PowerShell)
 $env:GEMINI_API_KEY="anahtarın"
+$env:ENGELRADAR_PANEL_SIFRESI="şifren"
 
 # macOS / Linux
 export GEMINI_API_KEY="anahtarın"
+export ENGELRADAR_PANEL_SIFRESI="şifren"
 ```
 
 ## Kullanım
@@ -49,16 +66,38 @@ export GEMINI_API_KEY="anahtarın"
 streamlit run app04.py
 ```
 
-Sol menüden "Vatandaş Portalı" veya "Belediye Paneli" seçilir.
+Kayıtlar ve fotoğraflar `data/engelradar.db` dosyasında saklanır. Bu dosya GitHub'a gönderilmez. İlk açılışta üç örnek kayıt eklenir, bunlar panelden silinebilir.
+
+## Proje yapısı
+
+```text
+app04.py            Sayfalar ve ekran akışı
+engelradar/
+  analiz.py         Gemini ile fotoğraf analizi
+  fotograf.py       Fotoğrafı doğrulama, küçültme, konumunu okuma
+  kayit.py          SQLite kayıtları ve durum geçmişi
+  dilekce.py        Dilekçe metni
+  harita.py         Haritalar ve konum düğmesi
+  arayuz.py         Ortak stil ve rozetler
+tests/              Otomatik testler
+```
+
+## Geliştirme
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+ruff check .
+```
 
 ## Prototipin sınırları
 
-- Bildirimler gerçek bir belediyeye gönderilmez.
-- Kayıtlar yalnızca açık olan tarayıcı oturumunda durur, sayfa yenilenince örnek kayıtlara döner.
-- Haritadaki noktalar sabit örneklerdir, yeni bildirimler haritaya eklenmez.
-- Belediye panelinde giriş kontrolü yoktur.
-- E-posta alanı henüz kullanılmıyor.
+- Bildirimler bir belediyeye otomatik gönderilmez. Kullanıcı dilekçeyi indirip kendisi iletir.
+- Panelde tek ortak şifre vardır, kişiye özel hesap yoktur.
+- Risk puanı bir öneridir, uzman değerlendirmesi yerine geçmez.
+- Fotoğraflar analiz için Google Gemini'ye gönderilir. Gerçek kullanıcı verisi toplamadan önce KVKK açısından değerlendirme gerekir.
+- Haritalar internet bağlantısı ister.
 
 ## Teknolojiler
 
-Python, Streamlit, Google Gemini API (`gemini-3.8-flash`), Pandas, Pillow
+Python, Streamlit, Google Gemini API (`gemini-3.8-flash`), SQLite, Folium / OpenStreetMap, Pillow
