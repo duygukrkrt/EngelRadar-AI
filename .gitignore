@@ -20,3 +20,6 @@ desktop.ini
 # Günlük ve geçici dosyalar
 *.log
 *.tmp
+
+# Uygulama verisi (vatandaş fotoğrafları içerir)
+/data/

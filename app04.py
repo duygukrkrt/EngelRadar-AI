@@ -1,351 +1,536 @@
-import streamlit as st
-import pandas as pd
-from PIL import Image
-from google import genai
+"""EngelRadar AI. Çalıştırmak için: streamlit run app04.py"""
+
+import hmac
 import html
-import os
-import random
-import re
-from datetime import datetime
 
-# --- GEMINI API AYARI ---
-# Anahtar koda yazılmaz, GEMINI_API_KEY ortam değişkeninden okunur.
-API_KEY = os.environ.get("GEMINI_API_KEY", "")
-MODEL = "gemini-3.8-flash"
+import streamlit as st
 
-def analiz_oku(metin):
-    """Modelin cevabından sorun adını ve 1-5 arası risk puanını çıkarır."""
-    sorun, risk = "Altyapı / Kamusal Engel", 4
-    for line in metin.split('\n'):
-        if "SORUN:" in line:
-            sorun = line.split("SORUN:")[1].split("RİSK:")[0].strip(" *[]") or sorun
-        if "RİSK:" in line:
-            puan = re.search(r"\b[1-5]\b", line.split("RİSK:")[1])
-            if puan: risk = int(puan.group())
-    return sorun, risk
+from engelradar import eposta, gonder, harita
+from engelradar.adres import adres_bul
+from engelradar.analiz import AnalizHatasi, analiz_et
+from engelradar.arayuz import durum_rozet, risk_rozet, stil_uygula, ust_baslik
+from engelradar.ayar import ayar_oku
+from engelradar.dilekce import dilekceyi_doldur
+from engelradar.fotograf import fotograf_hazirla
+from engelradar.kayit import COZULDU, INCELEMEDE, YONLENDIRILDI, Kayitlar, tarih_yaz
+from engelradar.uyelik import EN_KISA_SIFRE, EN_UZUN_SIFRE, OTURUM_GUNU, Uyeler, UyelikHatasi
 
-st.set_page_config(page_title="EngelRadar AI", page_icon="♿", layout="wide")
+VATANDAS, TAKIP, PANEL = "🧑 Vatandaş Portalı", "🔎 Bildirim Takibi", "🏛️ Belediye Paneli"
+BILDIR, BILDIRIMLERIM = "📝 Bildirim Yap", "📋 Bildirimlerim"
+CEREZ = "engelradar_oturum"
 
-# ---------------------------------------------------------------- TASARIM (CSS)
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-:root {
-    --navy: #0B1F3A;
-    --navy-2: #12305A;
-    --teal: #14B8A6;
-    --orange: #F97316;
-    --red: #EF4444;
-    --yellow: #F59E0B;
-    --green: #22C55E;
-    --bg: #F4F7FB;
-    --card: #FFFFFF;
-    --text: #0F172A;
-    --muted: #64748B;
-}
+def giren_uye(kayitlar):
+    """Giriş yapmış üyenin bilgileri, giriş yoksa None."""
+    kullanici_id = st.session_state.get("kullanici_id")
+    return Uyeler(kayitlar).bul(kullanici_id) if kullanici_id else None
 
-html, body, [class*="css"], .stApp { font-family: 'Inter', sans-serif; }
-.stApp { background: var(--bg); }
-header[data-testid="stHeader"] { background: transparent; }
-#MainMenu, footer { visibility: hidden; }
 
-.block-container { max-width: 1150px; padding-top: 1.5rem; padding-bottom: 4rem; }
-p, label, li, span, div { font-size: 1.02rem; }
+def nokta_sec(nokta):
+    st.session_state["nokta"] = nokta
+    st.session_state["adres_sorulacak"] = True
 
-[data-testid="stSidebar"] { background: var(--navy); }
-[data-testid="stSidebar"] * { color: #E2E8F0 !important; }
-[data-testid="stSidebar"] .brand { font-size: 1.5rem; font-weight: 800; color: #fff !important; }
-[data-testid="stSidebar"] .brand span { color: var(--teal) !important; }
-[data-testid="stSidebar"] .tag { font-size: .85rem; color: #94A3B8 !important; margin-bottom: 1.5rem; }
 
-.hero {
-    background: linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 60%, #0E7490 100%);
-    border-radius: 24px; padding: 2.6rem 2.6rem; color: #fff; margin-bottom: 1.6rem;
-    position: relative; overflow: hidden;
-    box-shadow: 0 20px 40px -20px rgba(11,31,58,.6);
-}
-.hero::after {
-    content: "♿"; position: absolute; right: 2rem; top: -1rem; font-size: 11rem;
-    opacity: .08; line-height: 1;
-}
-.hero .pill {
-    display: inline-block; background: rgba(20,184,166,.18); color: #5EEAD4;
-    border: 1px solid rgba(94,234,212,.4); padding: .3rem .9rem; border-radius: 999px;
-    font-size: .8rem; font-weight: 600; letter-spacing: .04em; margin-bottom: 1rem;
-}
-.hero h1 { color: #fff; font-size: 2.6rem; font-weight: 800; margin: 0 0 .5rem 0; line-height: 1.15; }
-.hero h1 em { font-style: normal; color: var(--teal); }
-.hero p { color: #CBD5E1; font-size: 1.15rem; margin: 0; max-width: 640px; }
+def adresi_doldur(kutu):
+    """Yeni seçilen noktanın adresini kutuya yazar. Kullanıcının kendi yazdığı metne dokunmaz."""
+    if not st.session_state.pop("adres_sorulacak", False):
+        return
+    if st.session_state.get(kutu, "").strip() not in ("", st.session_state.get("bulunan_adres")):
+        return
+    with st.spinner("Adres bulunuyor..."):
+        adres = adres_bul(st.session_state["nokta"])
+    st.session_state["bulunan_adres"] = adres
+    st.session_state[kutu] = adres or ""
 
-.card {
-    background: var(--card); border-radius: 18px; padding: 1.5rem 1.6rem;
-    box-shadow: 0 1px 2px rgba(15,23,42,.05), 0 8px 24px -12px rgba(15,23,42,.12);
-    border: 1px solid #E8EEF5; margin-bottom: 1rem;
-}
-.card h3 { margin: 0 0 .8rem 0; font-size: 1.25rem; font-weight: 700; color: var(--text); }
-
-.kpi { border-left: 6px solid var(--teal); padding: 1.2rem 1.4rem; }
-.kpi .label { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
-.kpi .value { font-size: 2.6rem; font-weight: 800; color: var(--text); line-height: 1.1; margin: .25rem 0; }
-.kpi .delta { font-size: .85rem; font-weight: 600; color: #0F766E; }
-.kpi.red    { border-left-color: var(--red); }    .kpi.red .delta { color: var(--red); }
-.kpi.green  { border-left-color: var(--green); }  .kpi.green .delta { color: #15803D; }
-
-.step { display: flex; gap: .9rem; align-items: flex-start; margin-bottom: 1rem; }
-.step .num {
-    min-width: 36px; height: 36px; border-radius: 50%; background: var(--teal);
-    color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center;
-}
-.step b { display: block; color: var(--text); }
-.step small { color: var(--muted); font-size: .9rem; }
-
-.badge { padding: .25rem .75rem; border-radius: 999px; font-size: .82rem; font-weight: 600; white-space: nowrap; }
-.b-red { background: #FEE2E2; color: #B91C1C; }
-.b-yel { background: #FEF3C7; color: #B45309; }
-.b-grn { background: #DCFCE7; color: #15803D; }
-.b-blu { background: #DBEAFE; color: #1D4ED8; }
-
-table.tbl { width: 100%; border-collapse: collapse; }
-table.tbl th { text-align: left; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em;
-               color: var(--muted); padding: .7rem .8rem; border-bottom: 2px solid #E8EEF5; }
-table.tbl td { padding: .95rem .8rem; border-bottom: 1px solid #EEF2F7; font-size: 1rem; }
-table.tbl tr:hover td { background: #F8FAFC; }
-.mono { font-family: ui-monospace, Menlo, monospace; font-weight: 600; color: var(--navy-2); }
-
-.stTextInput input { border-radius: 12px; padding: .8rem 1rem; font-size: 1rem; }
-[data-testid="stFileUploaderDropzone"] {
-    border: 2px dashed var(--teal); background: #F0FDFA; border-radius: 16px; padding: 1.6rem;
-}
-[data-testid="stFileUploaderDropzoneInstructions"] > div > span { display: none; }
-[data-testid="stFileUploaderDropzoneInstructions"] > div::before {
-    content: "Fotoğrafı buraya sürükleyin"; font-weight: 600; display: block; color: #0F766E;
-}
-[data-testid="stFileUploaderDropzoneInstructions"] > div::after {
-    content: "JPG veya PNG · en fazla 200 MB"; font-size: .85rem; color: var(--muted);
-}
-[data-testid="stFileUploaderDropzone"] button { font-size: 0; }
-[data-testid="stFileUploaderDropzone"] button::after { content: "Dosya Seç"; font-size: 1rem; }
-
-.stButton > button, .stDownloadButton > button {
-    background: linear-gradient(135deg, var(--orange), #FB923C); color: #fff; border: none;
-    border-radius: 12px; padding: .75rem 1.6rem; font-weight: 700; font-size: 1.05rem;
-    box-shadow: 0 10px 20px -10px rgba(249,115,22,.7); width: 100%;
-}
-.stButton > button:hover { filter: brightness(1.06); color: #fff; }
-
-.stTabs [data-baseweb="tab-list"] { gap: .5rem; border-bottom: none; }
-.stTabs [data-baseweb="tab"] {
-    background: #fff; border-radius: 12px; padding: .7rem 1.3rem; font-weight: 600;
-    border: 1px solid #E8EEF5;
-}
-.stTabs [aria-selected="true"] { background: var(--navy); color: #fff; }
-.stTabs [aria-selected="true"] p { color: #fff; }
-.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display: none; }
-</style>
-""", unsafe_allow_html=True)
-
-# Session State (Canlı Liste ve Dilekçe Metinleri İçin)
-if 'kayitlar' not in st.session_state:
-    st.session_state['kayitlar'] = [
-        {
-            "no": "ENG-482910", "tarih": "24.10.2026", "kat": "Tıkalı Yağmur Gideri", "konum": "Merkez Mah. No:12", "puan": 5, "durum": "Saha ekibi yönlendirildi",
-            "dilekce": "T.C. BELEDİYE BAŞKANLIĞI\nFen İşleri Müdürlüğü'ne,\n\nKonu: Altyapı / Tıkalı Yağmur Gideri Bildirimi\nTarih: 24.10.2026\n\nMerkez Mahallesi No:12 önünde bulunan yağmur giderinin tıkanması sonucu su birikintileri oluşmuş olup, yaya ve engelli geçişini engellemektedir. Gereğinin yapılmasını arz ederim."
-        },
-        {
-            "no": "ENG-829102", "tarih": "23.10.2026", "kat": "Bozuk Kaldırım", "konum": "İnönü Cad. No:4", "puan": 3, "durum": "İncelemede",
-            "dilekce": "T.C. BELEDİYE BAŞKANLIĞI\nFen İşleri Müdürlüğü'ne,\n\nKonu: Bozuk Kaldırım Bildirimi\nTarih: 23.10.2026\n\nİnönü Caddesi No:4 adresindeki kaldırım taşlarında çökme ve bozulmalar meydana gelmiştir. Yayaların güvenliği için onarılmasını arz ederim."
-        },
-        {
-            "no": "ENG-391029", "tarih": "22.10.2026", "kat": "Çevre Kirliliği", "konum": "Cumhuriyet Meydanı", "puan": 2, "durum": "Çözüldü",
-            "dilekce": "T.C. BELEDİYE BAŞKANLIĞI\nZabıta Müdürlüğü'ne,\n\nKonu: Çevre Kirliliği Bildirimi\nTarih: 22.10.2026\n\nCumhuriyet Meydanı çevresinde atık birikintileri oluşmuştur. Temizlik ekiplerince müdahale edilmesini arz ederim."
-        }
-    ]
-
-def risk_rozet(p):
-    if p >= 4: return f'<span class="badge b-red">● {p}/5 Kritik</span>'
-    if p == 3: return f'<span class="badge b-yel">● {p}/5 Orta</span>'
-    return f'<span class="badge b-grn">● {p}/5 Düşük</span>'
-
-def durum_rozet(d):
-    cls = {"Çözüldü": "b-grn", "İncelemede": "b-yel"}.get(d, "b-blu")
-    return f'<span class="badge {cls}">{d}</span>'
-
-# ---------------------------------------------------------------- SOL MENÜ
-with st.sidebar:
-    st.markdown('<div class="brand">♿ Engel<span>Radar</span> AI</div>', unsafe_allow_html=True)
-    st.markdown('<div class="tag">Akıllı Şehir Yönetim Sistemi</div>', unsafe_allow_html=True)
-    sayfa = st.radio("Giriş türü", ["🧑 Vatandaş Portalı", "🏛️ Belediye Paneli"], label_visibility="collapsed")
-    st.markdown("---")
-    st.caption("EngelRadar AI v2.5 - Canlı Sistem")
 
 # ================================================================ VATANDAŞ PORTALI
-if sayfa.startswith("🧑"):
-    st.markdown("""
-    <div class="hero">
-        <div class="pill">YAPAY ZEKA DESTEKLİ</div>
-        <h1>Şehri gör, engeli bildir,<br><em>değişime ortak ol.</em></h1>
-        <p>Fotoğrafı yükleyin; yapay zeka anında analiz etsin, risk puanını çıkarsın ve resmi dilekçenizi oluştursun.</p>
-    </div>
-    """, unsafe_allow_html=True)
+def vatandas_sayfasi(kayitlar):
+    ust_baslik("YAPAY ZEKÂ DESTEKLİ",
+               "Şehri gör, engeli bildir,<br><em>değişime ortak ol.</em>",
+               "Fotoğrafı yükleyin; yapay zekâ sorunu ve risk puanını önersin, dilekçeniz hazırlansın.")
+
+    uye = giren_uye(kayitlar)
+    if uye and uye_menusu(kayitlar, uye) == BILDIRIMLERIM:
+        uye_bildirimleri(kayitlar, uye)
+        return
 
     sol, sag = st.columns([1.6, 1], gap="large")
-
-    with sol:
-        st.markdown('<div class="card"><h3>📝 Sorun Bildirim Formu</h3>', unsafe_allow_html=True)
-        foto = st.file_uploader("Sorunun fotoğrafı", type=["jpg", "jpeg", "png"])
-        konum = st.text_input("📍 Konum / Adres", placeholder="Örn: Merkez Mah. Atatürk Cad. No:12")
-        eposta = st.text_input("✉️ E-posta (takip için)", placeholder="ornek@email.com")
-        gonder = st.button("🚀 Analiz Et ve Bildir")
-        st.markdown('</div>', unsafe_allow_html=True)
-
-        if foto is not None:
-            image = Image.open(foto)
-            st.image(image, caption="Yüklenen Görsel", width="stretch")
-
-        if gonder:
-            if not foto or not konum:
-                st.warning("Lütfen bir fotoğraf yükleyin ve konum adresini girin!")
-            else:
-                with st.spinner("Yapay zeka görseli ve konumu analiz ediyor..."):
-                    try:
-                        if not API_KEY:
-                            raise RuntimeError("GEMINI_API_KEY tanımlı değil")
-                        prompt = "Bu kamusal alan sorununu analiz et. SORUN: [Kısa sorun adı] RİSK: [1-5 arası rakam]"
-                        response = genai.Client(api_key=API_KEY).models.generate_content(model=MODEL, contents=[prompt, image])
-                        sorun_turu, risk_puani = analiz_oku(response.text)
-                    except Exception as hata:
-                        print(f"Gemini analizi yapılamadı: {hata}")
-                        sorun_turu = "Bozuk Kaldırım ve Geçit Engeli"
-                        risk_puani = 4
-                        st.warning("Yapay zeka analizi yapılamadı. Aşağıdaki kayıt örnek sonuçla (simülasyon modu) oluşturuldu.")
-
-                    takip_no = f"ENG-{random.randint(100000, 999999)}"
-                    bugun = datetime.now().strftime('%d.%m.%Y')
-                    
-                    yeni_dilekce_metni = f"""T.C. 
-BELEDİYE BAŞKANLIĞI
-Fen İşleri ve Zabıta Müdürlüğü'ne,
-
-Konu: Kamusal Alan / Altyapı Arıza ve Risk Bildirimi hk.
-Tarih: {bugun}
-
-Şehir genelinde yürüttüğünüz kamusal iyileştirme ve vatandaş odaklı hizmet anlayışınıza istinaden; aşağıda konumu belirtilen bölgede yaya güvenliğini tehdit eden aksaklık tespit edilmiştir.
-
-📍 BÖLGE / KONUM: {konum}
-🤖 TESPİT EDİLEN SORUN: {sorun_turu} (Risk Skoru: {risk_puani}/5)
-
-İlgili lokasyonda gerekli teknik incelemenin aciliyetle yapılarak saha ekiplerinizce çalışmaların başlatılmasını arz ederim.
-
-Saygılarımla,
-Bildirim Takip Numarası: {takip_no}"""
-
-                    st.session_state['kayitlar'].insert(0, {
-                        "no": takip_no, "tarih": bugun, "kat": sorun_turu, "konum": konum, "puan": risk_puani, "durum": "Yeni İhbar 🆕", "dilekce": yeni_dilekce_metni
-                    })
-
-                    st.success(f"Bildiriminiz başarıyla belediyeye iletildi! Takip Numaranız: **{takip_no}**")
-
     with sag:
-        st.markdown("""
+        st.html("""
         <div class="card">
             <h3>💡 Nasıl Çalışır?</h3>
             <div class="step"><div class="num">1</div><div><b>Fotoğraf yükleyin</b><small>Sorunu net gösteren bir kare yeterli.</small></div></div>
-            <div class="step"><div class="num">2</div><div><b>Yapay zeka analiz eder</b><small>Görsel taranır ve risk puanlanır.</small></div></div>
-            <div class="step"><div class="num">3</div><div><b>Tek tuşla dilekçe</b><small>Resmi dilekçe otomatik oluşturulup sisteme düşer.</small></div></div>
-            <div class="step"><div class="num">4</div><div><b>Süreci takip edin</b><small>Takip numarasıyla belediye durumu izlenir.</small></div></div>
-        </div>
-        """, unsafe_allow_html=True)
+            <div class="step"><div class="num">2</div><div><b>Yapay zekâ analiz eder</b><small>Sorun adı ve risk puanı önerilir.</small></div></div>
+            <div class="step"><div class="num">3</div><div><b>Kontrol edip kaydedin</b><small>Yanlış bir şey varsa düzeltin.</small></div></div>
+            <div class="step"><div class="num">4</div><div><b>Belediyeye gönderin</b><small>Konumdaki belediyeye tek dokunuşla gider.</small></div></div>
+        </div>""")
+    with sol:
+        if not uye:
+            st.subheader("Bildirim yapmak için giriş yapın")
+            uyelik_sekmeleri(kayitlar)
+        elif "son_kayit" in st.session_state:
+            kayit_sonucu(kayitlar)
+        else:
+            bildirim_formu(kayitlar)
+
+
+def uye_menusu(kayitlar, uye):
+    """Üyenin adını ve çıkış düğmesini gösterir, seçilen bölümü döndürür."""
+    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        secim = st.segmented_control("Bölüm", [BILDIR, BILDIRIMLERIM], default=BILDIR, required=True,
+                                     label_visibility="collapsed")
+        with st.container(horizontal=True, width="content", vertical_alignment="center"):
+            st.text(f"👤 {uye['ad']} {uye['soyad']}", width="content")
+            if st.button("Çıkış Yap"):
+                oturum_kapat(Uyeler(kayitlar))
+    return secim
+
+
+def kayit_sonucu(kayitlar):
+    kayit = kayitlar.bul(st.session_state["son_kayit"])
+    if kayit:
+        st.success(f"Bildiriminiz kaydedildi. Takip numaranız: **{kayit['no']}**")
+        gonderim_bolumu(kayitlar, kayit)
+    if st.button("➕ Yeni Bildirim"):
+        for ad in ("son_kayit", "gonderim_hatasi"):
+            st.session_state.pop(ad, None)
+        st.rerun()
+
+
+def kayit_noktasi(kayit):
+    return (kayit["enlem"], kayit["boylam"]) if kayit["enlem"] is not None else None
+
+
+def gonderen_bilgisi(kayitlar):
+    """Dilekçeye yazılacak (ad soyad, iletişim). İkisi de hesaptan gelir."""
+    uye = giren_uye(kayitlar)
+    return f"{uye['ad']} {uye['soyad']}", uye["eposta"] or uye["telefon"]
+
+
+def belediyeye_gonder(kayitlar, no):
+    """Dilekçeyi ve fotoğrafı gönderir. Olmazsa nedenini ekranda göstermek üzere saklar."""
+    kayit = kayitlar.bul(no)
+    belediye = gonder.yakin_belediye(kayit_noktasi(kayit))
+    ad, iletisim = gonderen_bilgisi(kayitlar)
+    st.session_state.pop("gonderim_hatasi", None)
+    if neden := eposta.engel(belediye):
+        st.session_state["gonderim_hatasi"] = neden
+        return
+    gonderim_id = kayitlar.gonderim_ayir(no, belediye.ad, eposta.gercek_mi())
+    if gonderim_id is None:
+        st.session_state["gonderim_hatasi"] = "Bu dilekçe zaten gönderildi veya günlük gönderim sınırı doldu."
+        return
+    metin = dilekceyi_doldur(kayit["dilekce"], ad, iletisim, belediye.ad, kayit_noktasi(kayit))
+    try:
+        with st.spinner(f"{belediye.ad} için e-posta gönderiliyor..."):
+            eposta.dilekce_gonder(belediye, f"Erişim engeli bildirimi: {kayit['sorun']} ({no})", metin,
+                                  kayitlar.foto(no), f"{no}.jpg", iletisim)
+    except eposta.GonderimHatasi as hata:
+        kayitlar.gonderim_iptal(gonderim_id)
+        st.session_state["gonderim_hatasi"] = str(hata)
+
+
+def gonderim_bolumu(kayitlar, kayit):
+    belediye = gonder.yakin_belediye(kayit_noktasi(kayit))
+    gonderim = kayitlar.son_gonderim(kayit["no"])
+    neden = eposta.engel(belediye)
+    if gonderim and gonderim["gercek"]:
+        st.success(f"📨 Dilekçeniz ve fotoğrafınız {tarih_yaz(gonderim['zaman'], saat=True)} tarihinde "
+                   f"{gonderim['belediye']} adresine e-postayla gönderildi.")
+    else:
+        if gonderim:
+            st.info(f"🧪 TEST: E-posta {gonderim['belediye']} yerine test adresine gönderildi. "
+                    "Belediyeye bir şey gitmedi.")
+        if hata := st.session_state.get("gonderim_hatasi"):
+            st.warning(f"Belediyeye gönderilemedi. {hata}")
+        elif neden:
+            st.info(f"Belediyeye otomatik gönderilemiyor. {neden}")
+        if not neden and st.button("📨 Yeniden Gönder" if gonderim else f"📨 {belediye.ad}'ne Gönder"):
+            belediyeye_gonder(kayitlar, kayit["no"])
+            st.rerun()
+    with st.expander("Dilekçeyi gör veya kendim göndereyim"):
+        elle_gonderme(kayitlar, kayit, belediye)
+
+
+def elle_gonderme(kayitlar, kayit, belediye):
+    bilgiler = (kayit["dilekce"], *gonderen_bilgisi(kayitlar), belediye.ad if belediye else "",
+                kayit_noktasi(kayit))
+    metin = dilekceyi_doldur(*bilgiler)
+    st.text_area("Dilekçe metni", metin, height=300, disabled=True)
+    # Baştaki işaret, Not Defteri ve Word'ün Türkçe harfleri doğru açmasını sağlar.
+    st.download_button("📄 Dilekçeyi İndir", dilekceyi_doldur(*bilgiler, imza_yeri=True).encode("utf-8-sig"),
+                       file_name=f"{kayit['no']}-dilekce.txt", mime="text/plain")
+    if foto := kayitlar.foto(kayit["no"]):
+        st.download_button("🖼️ Fotoğrafı İndir", foto, file_name=f"{kayit['no']}.jpg", mime="image/jpeg")
+    if belediye:
+        st.link_button("💬 WhatsApp'ta Aç", gonder.whatsapp_linki(belediye.whatsapp, metin))
+        st.caption(f"{belediye.ad} WhatsApp hattı: +{belediye.whatsapp}. "
+                   f"Güncel bilgi için [belediyenin iletişim sayfasına]({belediye.iletisim}) bakın.")
+
+
+def bildirim_formu(kayitlar):
+    sira = st.session_state.setdefault("form_no", 0)  # Artınca bütün form alanları boşalır.
+    st.subheader("📝 Sorun Bildirim Formu")
+    yuklenen = st.file_uploader("Sorunun fotoğrafı (JPG veya PNG)", type=["jpg", "jpeg", "png"],
+                                max_upload_size=20, key=f"foto_{sira}")
+    st.caption("Fotoğraf, analiz için Google Gemini'ye gönderilir ve bu uygulamada saklanır. "
+               "İnsan yüzü ve araç plakası görünmemesine dikkat edin.")
+
+    foto = foto_oku(yuklenen)
+    if foto:
+        st.image(foto, caption="Yüklenen görsel", width="stretch")
+
+    adresi_doldur(f"konum_{sira}")
+    konum = st.text_input("📍 Konum / Adres (haritada işaretlerseniz isteğe bağlı)", placeholder="Örn: Merkez Mah. Atatürk Cad. No:12",
+                          max_chars=200, key=f"konum_{sira}").strip()
+    nokta_alani(sira)
+    if not konum and (nokta := st.session_state.get("nokta")):
+        konum = f"Haritada işaretlenen nokta ({nokta[0]:.5f}, {nokta[1]:.5f})"
+
+    if st.button("🚀 Analiz Et"):
+        eksikler = ([] if foto else ["bir fotoğraf yükleyin"]) + (
+            [] if konum else ["adresi yazın veya haritada bir nokta seçin"])
+        if eksikler:
+            st.warning(f"Lütfen {' ve '.join(eksikler)}.")
+        else:
+            with st.spinner("Yapay zekâ fotoğrafı analiz ediyor..."):
+                st.session_state["taslak"] = taslak_hazirla(foto)
+
+    if foto and "taslak" in st.session_state:
+        onay_formu(kayitlar, foto, konum)
+
+
+def foto_oku(yuklenen):
+    """Yeni bir dosya gelince bir kez işler. Eski fotoğrafın analizi yeni fotoğrafa taşınmaz."""
+    kimlik = yuklenen.file_id if yuklenen else None
+    if st.session_state.get("foto_kimlik") != kimlik:
+        st.session_state["foto_kimlik"] = kimlik
+        st.session_state["foto"] = None
+        st.session_state.pop("taslak", None)
+        if yuklenen:
+            try:
+                st.session_state["foto"], nokta = fotograf_hazirla(yuklenen.getvalue())
+                if nokta:
+                    nokta_sec(nokta)
+            except ValueError:
+                pass
+    if yuklenen and not st.session_state["foto"]:
+        st.error("Bu dosya fotoğraf olarak açılamadı. Lütfen başka bir JPG veya PNG deneyin.")
+    return st.session_state.get("foto")
+
+
+def nokta_alani(sira):
+    st.markdown("**Haritada işaretleyin**")
+    if nokta := harita.konum_dugmesi():
+        nokta_sec(nokta)
+        st.rerun()  # Adres kutusu yukarıda, dolması için sayfa baştan çizilir.
+    tik = harita.konum_secici(st.session_state.get("nokta"), f"secici_{sira}")
+    # Harita son tıklamayı her yenilemede tekrar bildirir, yalnızca yeni tıklama dikkate alınır.
+    if tik and tik != st.session_state.get("son_tik"):
+        st.session_state["son_tik"] = tik
+        nokta_sec(tik)
+        st.rerun()
+    if nokta := st.session_state.get("nokta"):
+        st.caption(f"Seçilen nokta: {nokta[0]:.5f}, {nokta[1]:.5f}. Değiştirmek için haritaya dokunun. "
+                   "Adres OpenStreetMap'ten bulunur, yanlışsa yukarıda düzeltin.")
+    else:
+        st.caption("Nokta seçmezseniz bildirim kaydedilir ama haritada görünmez.")
+
+
+def taslak_hazirla(foto):
+    try:
+        sonuc = analiz_et(foto)
+    except AnalizHatasi as hata:
+        return {"uyari": f"{hata} Sorunu aşağıya kendiniz yazabilirsiniz.",
+                "sorun": "", "aciklama": "", "risk": 3}
+    if not sonuc.sorun_var:
+        return {"uyari": "Yapay zekâ bu fotoğrafta bir sorun görmedi. Yanılıyorsa sorunu "
+                         "aşağıya kendiniz yazabilirsiniz.",
+                "sorun": "", "aciklama": "", "risk": 1}
+    return {"uyari": None, "sorun": sonuc.sorun, "aciklama": sonuc.aciklama, "risk": sonuc.risk}
+
+
+def onay_formu(kayitlar, foto, konum):
+    taslak = st.session_state["taslak"]
+    if taslak["uyari"]:
+        st.warning(taslak["uyari"])
+    else:
+        st.success("Analiz tamamlandı. Kontrol edin, gerekiyorsa düzeltin.")
+    with st.form("onay"):
+        sorun = st.text_input("Sorun", taslak["sorun"], max_chars=80)
+        aciklama = st.text_area("Açıklama", taslak["aciklama"], max_chars=500)
+        risk = st.slider("Risk puanı (1 düşük, 5 kritik)", 1, 5, taslak["risk"])
+        belediye = gonder.yakin_belediye(st.session_state.get("nokta"))
+        neden = eposta.engel(belediye)
+        if neden:
+            st.caption(f"Bildirim kaydedilir ama belediyeye otomatik gönderilmez. {neden}")
+        elif eposta.gercek_mi():
+            st.caption(f"📮 Dilekçe, fotoğraf, adınız ve iletişim bilginiz {belediye.ad} adresine gönderilecek.")
+        else:
+            st.caption(f"🧪 Test modu: e-posta {belediye.ad} yerine test adresine gidecek.")
+        kaydet = st.form_submit_button("✅ Bildirimi Kaydet" if neden else "📨 Kaydet ve Belediyeye Gönder")
+    if not kaydet:
+        return
+    if not sorun.strip() or not konum:
+        st.warning("Lütfen sorunun adını yazın." if konum else
+                   "Lütfen adresi yazın veya haritada bir nokta seçin.")
+        return
+    st.session_state["son_kayit"] = kayitlar.ekle(
+        sorun, aciklama, konum, st.session_state.get("nokta"), risk, foto,
+        st.session_state["kullanici_id"])
+    if not neden:
+        belediyeye_gonder(kayitlar, st.session_state["son_kayit"])
+    for ad in ("taslak", "foto", "foto_kimlik", "nokta", "son_tik", "adres_sorulacak",
+               "bulunan_adres"):
+        st.session_state.pop(ad, None)
+    st.session_state["form_no"] += 1
+    st.rerun()
+
+
+# ================================================================ BİLDİRİM TAKİBİ
+def gecmis_goster(kayitlar, no):
+    satirlar = "".join(f"<li><b>{html.escape(g['durum'])}</b>"
+                       f"<small>{tarih_yaz(g['zaman'], saat=True)}</small></li>"
+                       for g in kayitlar.gecmis(no))
+    st.html(f'<ul class="gecmis">{satirlar}</ul>')
+
+
+def takip_sayfasi(kayitlar):
+    ust_baslik("BİLDİRİM TAKİBİ", "Bildiriminiz <em>ne durumda?</em>",
+               "Kayıt sırasında verilen takip numarasını yazın.")
+    no = st.text_input("Takip numarası", placeholder="Örn: ENG-482910", max_chars=20)
+    if not no.strip():
+        return
+    kayit = kayitlar.bul(no)
+    if not kayit:
+        st.warning("Bu numarayla bir bildirim bulunamadı.")
+        return
+    st.html(f'<div class="card"><h3>{html.escape(kayit["sorun"])}</h3>'
+            f'{risk_rozet(kayit["risk"])} {durum_rozet(kayit["durum"])}</div>')
+    gecmis_goster(kayitlar, kayit["no"])
+
+
+# ================================================================ ÜYELİK
+def uyelik_sekmeleri(kayitlar):
+    giris, kayit = st.tabs(["Giriş Yap", "Üye Ol"])
+    with giris:
+        giris_formu(Uyeler(kayitlar))
+    with kayit:
+        uyelik_formu(Uyeler(kayitlar))
+
+
+def oturum_ac(uyeler, kullanici_id):
+    st.session_state.pop("cikis_yapildi", None)
+    st.session_state["kullanici_id"] = kullanici_id
+    st.session_state["oturum"] = uyeler.oturum_baslat(kullanici_id)
+    st.rerun()
+
+
+def oturum_kapat(uyeler):
+    """Ortak bilgisayarda sonraki kişiye bilgi kalmaması için bütün oturumu boşaltır."""
+    for anahtar in (st.session_state.get("oturum"), st.context.cookies.get(CEREZ)):
+        if anahtar:
+            uyeler.oturum_bitir(anahtar)
+    st.session_state.clear()
+    st.session_state["cikis_yapildi"] = True
+    st.rerun()
+
+
+def oturumu_hatirla(uyeler):
+    """Sayfa yenilenince girişi çerezden geri getirir, çıkış yapılınca çerezi siler."""
+    durum = st.session_state
+    if "oturum" in durum and not uyeler.oturum_uyesi(durum["oturum"]):
+        durum.clear()  # Süre doldu veya başka sekmede çıkış yapıldı.
+    anahtar = st.context.cookies.get(CEREZ, "")
+    if "kullanici_id" not in durum and (kullanici_id := uyeler.oturum_uyesi(anahtar)):
+        durum["kullanici_id"], durum["oturum"] = kullanici_id, anahtar
+    if "oturum" in durum:
+        deger, sure = durum["oturum"], OTURUM_GUNU * 24 * 3600
+    elif "cikis_yapildi" in durum:
+        deger, sure = "", 0
+    else:
+        return
+    st.html(f"""<script>document.cookie = "{CEREZ}={deger}; Max-Age={sure}; Path=/; SameSite=Strict"
+        + (location.protocol === "https:" ? "; Secure" : "");</script>""", unsafe_allow_javascript=True)
+
+
+def giris_formu(uyeler):
+    with st.form("uye_girisi"):
+        kimlik = st.text_input("E-posta veya telefon", max_chars=120, autocomplete="username")
+        sifre = st.text_input("Şifre", type="password", autocomplete="current-password")
+        st.caption(f"Girişiniz bu cihazda {OTURUM_GUNU} gün açık kalır. Ortak bilgisayarda işiniz bitince çıkış yapın.")
+        gonderildi = st.form_submit_button("Giriş Yap")
+    if gonderildi:
+        try:
+            kullanici_id = uyeler.giris(kimlik, sifre)
+        except UyelikHatasi as hata:
+            st.error(str(hata))
+        else:
+            oturum_ac(uyeler, kullanici_id)
+
+
+def uyelik_formu(uyeler):
+    with st.form("uye_kaydi"):
+        ad = st.text_input("Ad", max_chars=60, autocomplete="given-name")
+        soyad = st.text_input("Soyad", max_chars=60, autocomplete="family-name")
+        st.markdown("E-posta veya telefondan **en az biri** gerekli. İkisini de yazabilirsiniz.")
+        eposta = st.text_input("E-posta", max_chars=120, autocomplete="email")
+        telefon = st.text_input("Telefon", max_chars=20, placeholder="05XX XXX XX XX", autocomplete="tel")
+        sifre = st.text_input(f"Şifre belirleyin (en az {EN_KISA_SIFRE} karakter)", type="password",
+                              max_chars=EN_UZUN_SIFRE, autocomplete="new-password")
+        tekrar = st.text_input("Şifre tekrar", type="password", max_chars=EN_UZUN_SIFRE,
+                               autocomplete="new-password")
+        st.caption("Adınız ve iletişim bilginiz bildirimlerinizin dilekçesine yazılır. Hesabınızı istediğiniz zaman "
+                   "silebilirsiniz. Şifrenizi unutursanız şimdilik sıfırlanamaz, not edin.")
+        gonderildi = st.form_submit_button("Üye Ol")
+    if gonderildi:
+        try:
+            if sifre != tekrar:
+                raise UyelikHatasi("İki şifre aynı değil.")
+            kullanici_id = uyeler.uye_ol(ad, soyad, eposta, telefon, sifre)
+        except UyelikHatasi as hata:
+            st.error(str(hata))
+        else:
+            oturum_ac(uyeler, kullanici_id)
+
+
+def uye_bildirimleri(kayitlar, uye):
+    st.subheader("Bildirimlerim")
+    liste = [k for k in kayitlar.listele() if k["kullanici_id"] == uye["id"]]
+    if liste:
+        bildirim_tablosu(liste)
+        no = st.selectbox("Bildirim seçin", [k["no"] for k in liste])
+        st.markdown("**Durum geçmişi**")
+        gecmis_goster(kayitlar, no)
+        if st.session_state.get("hata_no") != no:
+            st.session_state["hata_no"] = no  # Bir bildirimin hatası diğerinde görünmesin.
+            st.session_state.pop("gonderim_hatasi", None)
+        gonderim_bolumu(kayitlar, next(k for k in liste if k["no"] == no))
+    else:
+        st.info('Henüz bildiriminiz yok. "Bildirim Yap" bölümünden ilk bildiriminizi yapabilirsiniz.')
+    st.divider()
+    st.subheader("Hesap")
+    st.text(f"{uye['ad']} {uye['soyad']}\n" + "\n".join(filter(None, (uye["eposta"], uye["telefon"]))))
+    with st.expander("Hesabımı sil"):
+        st.write("Adınız, iletişim bilgileriniz ve şifreniz silinir. Bildirimleriniz ve fotoğrafları "
+                 "adınıza bağlı olmadan kalır.")
+        onay = st.checkbox("Hesabımı silmek istiyorum")
+        if st.button("Hesabı Kalıcı Olarak Sil", disabled=not onay):
+            Uyeler(kayitlar).sil(uye["id"])
+            oturum_kapat(Uyeler(kayitlar))
+
 
 # ================================================================ BELEDİYE PANELİ
-else:
-    st.markdown("""
-    <div class="hero">
-        <div class="pill">🔒 BELEDİYE PERSONEL GİRİŞİ</div>
-        <h1>Belediye Yönetim &amp; <em>Operasyon Paneli</em></h1>
-        <p>Yapay zeka destekli karar destek ve saha yönetim sistemi.</p>
-    </div>
-    """, unsafe_allow_html=True)
+def panel_girisi():
+    """Panel gösterilebilecekse True döndürür."""
+    sifre = ayar_oku("ENGELRADAR_PANEL_SIFRESI")
+    if not sifre:
+        st.warning("Panel şifresi tanımlı değil, bu sayfayı herkes açabilir. Uygulamayı internete "
+                   "koymadan önce .env dosyasına ENGELRADAR_PANEL_SIFRESI satırını ekleyin.")
+        return True
+    if st.session_state.get("panel_acik"):
+        if st.sidebar.button("Panelden Çık"):
+            del st.session_state["panel_acik"]
+            st.rerun()
+        return True
+    with st.form("giris"):
+        girilen = st.text_input("Panel şifresi", type="password")
+        gonder = st.form_submit_button("Giriş Yap")
+    if gonder:
+        if hmac.compare_digest(girilen.encode(), sifre.encode()):
+            st.session_state["panel_acik"] = True
+            st.rerun()
+        st.error("Şifre yanlış.")
+    return False
 
-    # Buton mesajı sayfa yenilendikten sonra gösterilir, yoksa hiç görünmez.
-    if 'mesaj' in st.session_state:
-        st.success(st.session_state.pop('mesaj'))
 
-    toplam_bildirim = len(st.session_state['kayitlar'])
-    kritik_sayisi = sum(1 for k in st.session_state['kayitlar'] if k['puan'] >= 4)
-    cozulen_sayisi = sum(1 for k in st.session_state['kayitlar'] if k['durum'] == "Çözüldü")
+def panel_sayfasi(kayitlar):
+    ust_baslik("BELEDİYE PANELİ", "Belediye Yönetim &amp; <em>Operasyon Paneli</em>",
+               "Gelen bildirimleri haritada görün, inceleyin ve durumlarını güncelleyin.")
+    if not panel_girisi():
+        return
 
-    k1, k2, k3 = st.columns(3)
-    kpiler = [
-        (k1, "", "Toplam Bildirim", str(toplam_bildirim), "↑ Canlı akış"),
-        (k2, "red", "Kritik Acil İhbar", str(kritik_sayisi), "↑ Öncelikli"),
-        (k3, "green", "Çözülen İhbar", str(cozulen_sayisi), "↑ Başarılı"),
-    ]
-    for kol, renk, ad, deger, delta in kpiler:
-        kol.markdown(f"""
-        <div class="card kpi {renk}">
-            <div class="label">{ad}</div>
-            <div class="value">{deger}</div>
-            <div class="delta">{delta}</div>
-        </div>""", unsafe_allow_html=True)
+    # Düğme mesajı sayfa yenilendikten sonra gösterilir, yoksa hiç görünmez.
+    if "mesaj" in st.session_state:
+        st.success(st.session_state.pop("mesaj"))
 
-    st.write("")
-    sekme1, sekme2 = st.tabs(["🗺️ Akıllı Öncelik Haritası", "📋 İş Emirleri & Dilekçe İnceleme"])
+    liste = kayitlar.listele()
+    acik = [k for k in liste if k["durum"] != COZULDU]
+    kpiler = [("", "Toplam Bildirim", len(liste), "Bütün kayıtlar"),
+              ("red", "Kritik İhbar", sum(k["risk"] >= 4 for k in acik), "Çözüm bekleyen, risk 4-5"),
+              ("green", "Çözülen İhbar", len(liste) - len(acik), "Tamamlanan")]
+    for kol, (renk, ad, deger, alt) in zip(st.columns(3), kpiler):
+        kol.html(f'<div class="card kpi {renk}" lang="tr"><div class="label">{ad}</div>'
+                 f'<div class="value">{deger}</div><div class="delta">{alt}</div></div>')
 
+    if any(k["ornek"] for k in liste):
+        st.caption("Listede tanıtım için eklenmiş örnek kayıtlar var.")
+        if st.button("Örnek Kayıtları Sil"):
+            kayitlar.ornekleri_sil()
+            st.session_state["mesaj"] = "Örnek kayıtlar silindi."
+            st.rerun()
+    if not liste:
+        st.info("Henüz bildirim yok.")
+        return
+
+    sekme1, sekme2 = st.tabs(["🗺️ Öncelik Haritası", "📋 Bildirimler ve Dilekçeler"])
     with sekme1:
-        harita = pd.DataFrame({
-            "lat":  [41.3887, 41.3921, 41.3850, 41.3902, 41.3870],
-            "lon":  [33.7827, 33.7790, 33.7880, 33.7861, 33.7765],
-            "renk": ["#EF4444", "#F59E0B", "#22C55E", "#EF4444", "#22C55E"],
-            "boyut": [140, 110, 80, 140, 80],
-        })
-        st.markdown('<div class="card"><h3>Risk Yoğunluk Haritası</h3>', unsafe_allow_html=True)
-        st.map(harita, latitude="lat", longitude="lon", color="renk", size="boyut", height=420)
-        st.markdown("""
-        <span class="badge b-red">● Kritik</span>&nbsp;
-        <span class="badge b-yel">● Orta</span>&nbsp;
-        <span class="badge b-grn">● Düşük</span></div>""", unsafe_allow_html=True)
-
+        haritadakiler = [k for k in liste if k["enlem"] is not None]
+        harita.panel_haritasi(haritadakiler)
+        st.html('<span class="badge b-red">● Kritik</span> <span class="badge b-yel">● Orta</span> '
+                '<span class="badge b-grn">● Düşük</span> <span class="badge b-gri">● Çözüldü</span>')
+        if eksik := len(liste) - len(haritadakiler):
+            st.caption(f"{eksik} bildirimde harita noktası seçilmediği için burada görünmüyor.")
     with sekme2:
-        st.markdown('<div class="card"><h3>📋 Canlı Gelen Dilekçe Akışı ve İnceleme</h3>', unsafe_allow_html=True)
-        st.caption("Aşağıdaki listeden detayını görmek istediğiniz dilekçenin Takip Numarasını seçin:")
-        
-        # Tablo Görünümü
-        satirlar = ""
-        for k in st.session_state['kayitlar']:
-            satirlar += (f"<tr><td class='mono'>{k['no']}</td><td>{k['tarih']}</td><td><b>{html.escape(k['kat'])}</b></td>"
-                         f"<td>{html.escape(k['konum'])}</td><td>{risk_rozet(k['puan'])}</td><td>{durum_rozet(k['durum'])}</td></tr>")
-        st.markdown(f"""
-        <table class="tbl">
-            <tr><th>Takip No</th><th>Tarih</th><th>Kategori</th><th>Konum</th><th>Risk</th><th>Durum</th></tr>
-            {satirlar}
-        </table>
-        """, unsafe_allow_html=True)
-        
+        bildirim_tablosu(liste)
         st.divider()
-        
-        # İnteraktif Dilekçe Seçim Kutusu
-        secilen_no = st.selectbox(
-            "🔍 İncelemek İçin Takip Numarası Seçin:", 
-            [k['no'] for k in st.session_state['kayitlar']]
-        )
-        
-        # Seçilen dilekçenin detayını bul ve göster
-        secilen_kayit = next(k for k in st.session_state['kayitlar'] if k['no'] == secilen_no)
-        
-        st.markdown(f"#### 📄 Resmi Dilekçe Detayı: `{secilen_no}`")
-        st.text_area("Kurumsal Dilekçe Metni", secilen_kayit['dilekce'], height=200)
-        
-        col_islem1, col_islem2 = st.columns(2)
-        with col_islem1:
-            if st.button("🚀 Saha Ekibi Yönlendir"):
-                secilen_kayit['durum'] = "Saha Ekibi Yönlendirildi"
-                st.session_state['mesaj'] = f"{secilen_no} nolu bildirim için saha ekipleri yönlendirildi!"
-                st.rerun()
-        with col_islem2:
-            if st.button("✅ Çözüldü Olarak İşaretle"):
-                secilen_kayit['durum'] = "Çözüldü"
-                st.session_state['mesaj'] = f"{secilen_no} nolu bildirim çözüldü olarak güncellendi!"
-                st.rerun()
-                
-        st.markdown('</div>', unsafe_allow_html=True)
+        bildirim_detayi(kayitlar, liste)
+
+
+def bildirim_tablosu(liste):
+    satirlar = "".join(
+        f"<tr><td class='mono'>{k['no']}{' <span class=ornek>örnek</span>' if k['ornek'] else ''}</td>"
+        f"<td>{tarih_yaz(k['zaman'])}</td><td><b>{html.escape(k['sorun'])}</b></td>"
+        f"<td>{html.escape(k['konum'])}</td><td>{risk_rozet(k['risk'])}</td>"
+        f"<td>{durum_rozet(k['durum'])}</td></tr>" for k in liste)
+    st.html(f"""<div class="card tbl-kap" lang="tr"><table class="tbl">
+        <tr><th>Takip No</th><th>Tarih</th><th>Sorun</th><th>Konum</th><th>Risk</th><th>Durum</th></tr>
+        {satirlar}</table></div>""")
+
+
+def bildirim_detayi(kayitlar, liste):
+    kayit = {k["no"]: k for k in liste}[
+        st.selectbox("🔍 İncelemek için takip numarası seçin", [k["no"] for k in liste])]
+    no = kayit["no"]
+    sol, sag = st.columns([1.4, 1], gap="large")
+    with sol:
+        st.text_area("Dilekçe metni", kayit["dilekce"], height=360, key=f"dilekce_{no}")
+    with sag:
+        if foto := kayitlar.foto(no):
+            st.image(foto, caption="Bildirim fotoğrafı", width="stretch")
+        st.markdown("**Durum geçmişi**")
+        gecmis_goster(kayitlar, no)
+
+    islemler = [("🔎 İncelemeye Al", INCELEMEDE), ("🚀 Saha Ekibi Yönlendir", YONLENDIRILDI),
+                ("✅ Çözüldü Olarak İşaretle", COZULDU)]
+    for kol, (ad, durum) in zip(st.columns(3), islemler):
+        if kol.button(ad, disabled=kayit["durum"] == durum):
+            kayitlar.durum_degistir(no, durum)
+            st.session_state["mesaj"] = f"{no} numaralı bildirimin durumu: {durum}"
+            st.rerun()
+
+
+# ================================================================ UYGULAMA
+st.set_page_config(page_title="EngelRadar AI", page_icon="♿", layout="wide")
+stil_uygula()
+kayitlar = Kayitlar()
+oturumu_hatirla(Uyeler(kayitlar))
+
+with st.sidebar:
+    st.html('<div class="brand">♿ Engel<span>Radar</span> AI</div>'
+            '<div class="tag">Kentsel erişilebilirlik bildirimi</div>')
+    sayfa = st.radio("Sayfa", [VATANDAS, TAKIP, PANEL], label_visibility="collapsed")
+    st.divider()
+    st.caption("Prototip" if eposta.gercek_mi() else "Prototip. Test modunda belediyeye e-posta gitmez.")
+
+{VATANDAS: vatandas_sayfasi, TAKIP: takip_sayfasi, PANEL: panel_sayfasi}[sayfa](kayitlar)
