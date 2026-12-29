@@ -1,10 +1,10 @@
 """Fotoğrafı Gemini'ye gönderir ve sabit biçimli bir sonuç alır."""
 
-import os
-
 from google import genai
 from google.genai import errors
 from pydantic import BaseModel, Field, ValidationError
+
+from .ayar import ayar_oku
 
 MODEL = "gemini-3.8-flash"
 ZAMAN_ASIMI_MS = 45_000
@@ -33,7 +33,7 @@ class Analiz(BaseModel):
 
 
 def api_anahtari():
-    return os.environ.get("GEMINI_API_KEY", "").strip(" \t\r\n\"'“”")
+    return ayar_oku("GEMINI_API_KEY")
 
 
 def hata_nedeni(hata):
@@ -64,21 +64,33 @@ def hata_nedeni(hata):
     return f"Yapay zekâ analizi yapılamadı. ({type(hata).__name__})"
 
 
+def _istemci(anahtar):
+    if not anahtar:
+        raise AnalizHatasi("Yapay zekâ anahtarı tanımlı değil.")
+    if not anahtar.isascii():
+        raise AnalizHatasi("GEMINI_API_KEY gerçek bir anahtar değil, Türkçe harf içeriyor.")
+    return genai.Client(
+        api_key=anahtar,
+        http_options=genai.types.HttpOptions(
+            timeout=ZAMAN_ASIMI_MS,
+            retry_options=genai.types.HttpRetryOptions(
+                attempts=2, http_status_codes=[500, 502, 503, 504]),
+        ),
+    )
+
+
+def baglantiyi_dene(anahtar):
+    """Anahtarla kısa bir istek gönderir. Çalışmazsa nedenini AnalizHatasi ile söyler."""
+    istemci = _istemci(anahtar)
+    try:
+        istemci.models.generate_content(model=MODEL, contents="Yalnızca tamam yaz.")
+    except Exception as hata:
+        raise AnalizHatasi(hata_nedeni(hata)) from hata
+
+
 def analiz_et(foto_jpeg, istemci=None):
     """JPEG baytlarını analiz eder. Sonuç alınamazsa AnalizHatasi verir."""
-    if istemci is None:
-        if not api_anahtari():
-            raise AnalizHatasi("Yapay zekâ anahtarı tanımlı değil.")
-        if not api_anahtari().isascii():
-            raise AnalizHatasi("GEMINI_API_KEY gerçek bir anahtar değil, Türkçe harf içeriyor.")
-        istemci = genai.Client(
-            api_key=api_anahtari(),
-            http_options=genai.types.HttpOptions(
-                timeout=ZAMAN_ASIMI_MS,
-                retry_options=genai.types.HttpRetryOptions(
-                    attempts=2, http_status_codes=[500, 502, 503, 504]),
-            ),
-        )
+    istemci = istemci or _istemci(api_anahtari())
     try:
         cevap = istemci.models.generate_content(
             model=MODEL,

@@ -44,23 +44,21 @@ cd EngelRadar-AI
 pip install -r requirements.txt
 ```
 
-Ayarlar ortam değişkenleriyle yapılır. Hepsi isteğe bağlıdır. Anahtarı ve şifreyi koda yazma.
+Gerçek analiz için [Google AI Studio](https://aistudio.google.com/apikey)'dan bir anahtar al ve bir kez kaydet:
 
-| Değişken | Ne işe yarar |
+```bash
+python -m engelradar.ayar
+```
+
+Komut anahtarı ekranda göstermeden sorar, proje klasöründeki `.env` dosyasına yazar ve çalışıp çalışmadığını dener. `.env` GitHub'a gönderilmez. Anahtarı koda yazma ve ekran görüntüsünde paylaşma.
+
+Diğer ayarlar aynı dosyaya `AD=değer` biçiminde eklenir. Hepsi isteğe bağlıdır. Aynı adlı ortam değişkeni varsa o kullanılır.
+
+| Ayar | Ne işe yarar |
 | --- | --- |
 | `GEMINI_API_KEY` | Fotoğraf analizi. [Google AI Studio](https://aistudio.google.com/apikey)'dan alınır. |
 | `ENGELRADAR_PANEL_SIFRESI` | Belediye panelinin şifresi. Tanımlı değilse paneli herkes açabilir. |
-| `ENGELRADAR_ADRES_URL` | Adres servisinin adresi. Boş bırakılırsa adres otomatik yazılmaz. Tanımlı değilse OpenStreetMap Nominatim kullanılır. |
-
-```bash
-# Windows (PowerShell)
-$env:GEMINI_API_KEY="anahtarın"
-$env:ENGELRADAR_PANEL_SIFRESI="şifren"
-
-# macOS / Linux
-export GEMINI_API_KEY="anahtarın"
-export ENGELRADAR_PANEL_SIFRESI="şifren"
-```
+| `ENGELRADAR_ADRES_URL` | Yalnızca ortam değişkeni olarak okunur. Adres servisinin adresi. Boş bırakılırsa adres otomatik yazılmaz. Tanımlı değilse OpenStreetMap Nominatim kullanılır. |
 
 ## Kullanım
 
@@ -81,6 +79,7 @@ engelradar/
   adres.py          Harita noktasından adres bulma
   dilekce.py        Dilekçe metni
   harita.py         Haritalar ve konum düğmesi
+  ayar.py           Ayarları okuma ve anahtarı kaydetme
   arayuz.py         Ortak stil ve rozetler
 tests/              Otomatik testler
 ```

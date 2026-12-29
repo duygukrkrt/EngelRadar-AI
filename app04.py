@@ -2,7 +2,6 @@
 
 import hmac
 import html
-import os
 
 import streamlit as st
 
@@ -10,6 +9,7 @@ from engelradar import harita
 from engelradar.adres import adres_bul
 from engelradar.analiz import AnalizHatasi, analiz_et
 from engelradar.arayuz import durum_rozet, risk_rozet, stil_uygula, ust_baslik
+from engelradar.ayar import ayar_oku
 from engelradar.fotograf import fotograf_hazirla
 from engelradar.kayit import COZULDU, INCELEMEDE, YONLENDIRILDI, Kayitlar, tarih_yaz
 
@@ -205,10 +205,10 @@ def takip_sayfasi(kayitlar):
 # ================================================================ BELEDİYE PANELİ
 def panel_girisi():
     """Panel gösterilebilecekse True döndürür."""
-    sifre = os.environ.get("ENGELRADAR_PANEL_SIFRESI", "")
+    sifre = ayar_oku("ENGELRADAR_PANEL_SIFRESI")
     if not sifre:
         st.warning("Panel şifresi tanımlı değil, bu sayfayı herkes açabilir. Uygulamayı internete "
-                   "koymadan önce ENGELRADAR_PANEL_SIFRESI değişkenini tanımlayın.")
+                   "koymadan önce .env dosyasına ENGELRADAR_PANEL_SIFRESI satırını ekleyin.")
         return True
     if st.session_state.get("panel_acik"):
         if st.sidebar.button("Panelden Çık"):
