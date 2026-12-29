@@ -50,7 +50,12 @@ def test_bildirim_onaylanir_kaydedilir_ve_panelde_gorunur(monkeypatch):
     kayit = Kayitlar().listele()[0]
     assert (kayit["sorun"], kayit["risk"]) == ("<b>Çukur</b>", 5)
     assert kayit["no"] in at.success[0].value
-    assert "belediyeye bağlı değil" in at.info[0].value
+    assert "sizin yerinize göndermez" in " ".join(m.value for m in at.markdown)
+    assert "adınızı ve adresinizi" in at.info[0].value
+    alan(at, "Adınız").set_value("Ayşe Işık")
+    alan(at, "Kendi adresiniz").set_value("Ev Sok. 1").run()
+    assert "Ad Soyad: Ayşe Işık\nAdres: Ev Sok. 1" in at.text_area[0].value
+    assert "Ayşe" not in str(Kayitlar().listele())  # Kişisel bilgi veritabanına yazılmaz.
 
     panel = ac("Belediye")
     tablo = " ".join(h.proto.body for h in panel.get("html"))

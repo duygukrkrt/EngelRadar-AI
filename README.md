@@ -17,7 +17,8 @@ Hacktoberfest Hackathon'unda (MLH x GDG) 6 saatte takım olarak geliştirildi.
 - Seçilen noktanın adresini otomatik yazma, gerekirse elle düzeltme
 - Gemini ile sorun adı, açıklama ve 1-5 arası risk puanı önerisi
 - Kaydetmeden önce öneriyi düzeltme
-- Dilekçe metnini indirme ve `ENG-XXXXXX` biçiminde takip numarası
+- Dilekçeyi kullanıcının kendi WhatsApp, Gmail veya e-posta uygulamasında hazır açma
+- Dilekçeyi ve fotoğrafı indirme, `ENG-XXXXXX` biçiminde takip numarası
 
 **Bildirim takibi**
 
@@ -78,6 +79,7 @@ engelradar/
   kayit.py          SQLite kayıtları ve durum geçmişi
   adres.py          Harita noktasından adres bulma
   dilekce.py        Dilekçe metni
+  gonder.py         WhatsApp ve e-posta bağlantıları
   harita.py         Haritalar ve konum düğmesi
   ayar.py           Ayarları okuma ve anahtarı kaydetme
   arayuz.py         Ortak stil ve rozetler
@@ -94,7 +96,8 @@ ruff check .
 
 ## Prototipin sınırları
 
-- Bildirimler bir belediyeye otomatik gönderilmez. Kullanıcı dilekçeyi indirip kendisi iletir.
+- Uygulama kullanıcı adına bir şey göndermez. Dilekçe kullanıcının kendi hesabında açılır, fotoğrafı ekleyip göndermek kullanıcıya kalır.
+- Hazır iletişim bilgisi yalnızca Kastamonu Belediyesi için vardır (WhatsApp). Diğer belediyelerde e-posta adresini kullanıcı yazar.
 - Panelde tek ortak şifre vardır, kişiye özel hesap yoktur.
 - Risk puanı bir öneridir, uzman değerlendirmesi yerine geçmez.
 - Fotoğraflar analiz için Google Gemini'ye gönderilir. Gerçek kullanıcı verisi toplamadan önce KVKK açısından değerlendirme gerekir.

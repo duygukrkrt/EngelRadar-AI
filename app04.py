@@ -5,11 +5,12 @@ import html
 
 import streamlit as st
 
-from engelradar import harita
+from engelradar import gonder, harita
 from engelradar.adres import adres_bul
 from engelradar.analiz import AnalizHatasi, analiz_et
 from engelradar.arayuz import durum_rozet, risk_rozet, stil_uygula, ust_baslik
 from engelradar.ayar import ayar_oku
+from engelradar.dilekce import dilekceyi_doldur
 from engelradar.fotograf import fotograf_hazirla
 from engelradar.kayit import COZULDU, INCELEMEDE, YONLENDIRILDI, Kayitlar, tarih_yaz
 
@@ -47,7 +48,7 @@ def vatandas_sayfasi(kayitlar):
             <div class="step"><div class="num">1</div><div><b>Fotoğraf yükleyin</b><small>Sorunu net gösteren bir kare yeterli.</small></div></div>
             <div class="step"><div class="num">2</div><div><b>Yapay zekâ analiz eder</b><small>Sorun adı ve risk puanı önerilir.</small></div></div>
             <div class="step"><div class="num">3</div><div><b>Kontrol edip kaydedin</b><small>Yanlış bir şey varsa düzeltin.</small></div></div>
-            <div class="step"><div class="num">4</div><div><b>Dilekçenizi indirin</b><small>Takip numarasıyla durumu izleyin.</small></div></div>
+            <div class="step"><div class="num">4</div><div><b>Belediyeye gönderin</b><small>Dilekçe WhatsApp veya e-postanızda hazır açılır.</small></div></div>
         </div>""")
     with sol:
         if "son_kayit" in st.session_state:
@@ -60,15 +61,60 @@ def kayit_sonucu(kayitlar):
     kayit = kayitlar.bul(st.session_state["son_kayit"])
     if kayit:
         st.success(f"Bildiriminiz kaydedildi. Takip numaranız: **{kayit['no']}**")
-        st.info("Bu uygulama henüz bir belediyeye bağlı değil. Belediyeye ulaşması için dilekçeyi "
-                "indirip adınızı ekleyerek kendiniz iletin.")
-        st.text_area("Dilekçe metni", kayit["dilekce"], height=360)
-        # Baştaki işaret, Not Defteri ve Word'ün Türkçe harfleri doğru açmasını sağlar.
-        st.download_button("📄 Dilekçeyi İndir", kayit["dilekce"].encode("utf-8-sig"),
-                           file_name=f"{kayit['no']}-dilekce.txt", mime="text/plain")
+        gonderme_alani(kayitlar, kayit)
     if st.button("➕ Yeni Bildirim"):
         del st.session_state["son_kayit"]
         st.rerun()
+
+
+def gonderme_alani(kayitlar, kayit):
+    st.subheader("✉️ Dilekçeyi Belediyeye Gönder")
+    nokta = (kayit["enlem"], kayit["boylam"]) if kayit["enlem"] is not None else None
+    belediyeler = {b.ad: b for b in gonder.BELEDIYELER}
+    diger = "Başka bir belediye"
+    yakin = gonder.yakin_belediye(nokta)
+    adlar = [*belediyeler, diger]
+    secilen = st.selectbox("Belediye", adlar, index=adlar.index(yakin.ad if yakin else diger))
+    belediye = belediyeler.get(secilen)
+
+    ad = st.text_input("Adınız ve soyadınız", max_chars=80, autocomplete="name").strip()
+    adres = st.text_input("Kendi adresiniz", max_chars=200, autocomplete="street-address").strip()
+    st.caption("Adınız ve adresiniz yalnızca dilekçeye yazılır, bu uygulamada saklanmaz.")
+
+    bilgiler = (kayit["dilekce"], ad, adres, belediye.ad if belediye else "", nokta)
+    metin = dilekceyi_doldur(*bilgiler)
+    st.text_area("Dilekçe metni", metin, height=360, disabled=True)
+    foto = kayitlar.foto(kayit["no"])
+    sol, sag = st.columns(2)
+    # Baştaki işaret, Not Defteri ve Word'ün Türkçe harfleri doğru açmasını sağlar.
+    sol.download_button("📄 Dilekçeyi İndir", dilekceyi_doldur(*bilgiler, imza_yeri=True).encode("utf-8-sig"),
+                        file_name=f"{kayit['no']}-dilekce.txt", mime="text/plain")
+    if foto:
+        sag.download_button("🖼️ Fotoğrafı İndir", foto, file_name=f"{kayit['no']}.jpg", mime="image/jpeg")
+
+    hazir = bool(ad and adres)
+    if not hazir:
+        st.info("Göndermek için adınızı ve adresinizi yazın.")
+    st.markdown("Düğme, dilekçeyi **kendi hesabınızda** hazır açar. İndirdiğiniz fotoğrafı ekleyip "
+                "**Gönder'e siz basarsınız**. Uygulama sizin yerinize göndermez.")
+    if belediye:
+        st.link_button("💬 WhatsApp'ta Aç", gonder.whatsapp_linki(belediye.whatsapp, metin),
+                       disabled=not hazir)
+        st.caption(f"{belediye.ad} WhatsApp hattı: +{belediye.whatsapp}. "
+                   f"Güncel bilgi için [belediyenin iletişim sayfasına]({belediye.iletisim}) bakın.")
+    alici = st.text_input("Belediyenin e-posta adresi", max_chars=120,
+                          placeholder="Belediyenin resmi sitesindeki adresi yazın").strip()
+    gecerli = gonder.eposta_gecerli(alici)
+    if alici and not gecerli:
+        st.warning("Bu e-posta adresi geçerli görünmüyor.")
+    konu = f"Erişim engeli bildirimi: {kayit['sorun']} ({kayit['no']})"
+    sol, sag = st.columns(2)
+    sol.link_button("📧 Gmail'de Aç", gonder.gmail_linki(alici, konu, metin),
+                    disabled=not (hazir and gecerli))
+    if mailto := gonder.mailto_linki(alici, konu, metin):
+        sag.link_button("📨 E-posta Uygulamasında Aç", mailto, disabled=not (hazir and gecerli))
+    st.caption("WhatsApp mesajı ve e-posta, imzalı dilekçenin yerine geçmeyebilir. İmzalı başvuru için "
+               "dilekçeyi indirip yazdırın ve belediyeye elden verin.")
 
 
 def bildirim_formu(kayitlar):
@@ -311,6 +357,6 @@ with st.sidebar:
             '<div class="tag">Kentsel erişilebilirlik bildirimi</div>')
     sayfa = st.radio("Sayfa", [VATANDAS, TAKIP, PANEL], label_visibility="collapsed")
     st.divider()
-    st.caption("Prototip. Bildirimler belediyeye otomatik gönderilmez.")
+    st.caption("Prototip. Dilekçeyi belediyeye siz gönderirsiniz.")
 
 {VATANDAS: vatandas_sayfasi, TAKIP: takip_sayfasi, PANEL: panel_sayfasi}[sayfa](Kayitlar())

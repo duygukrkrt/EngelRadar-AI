@@ -93,6 +93,7 @@ table.tbl td { padding: .95rem .8rem; border-bottom: 1px solid #EEF2F7; font-siz
 table.tbl tr:hover td { background: #F8FAFC; }
 .mono { font-family: ui-monospace, Menlo, monospace; font-weight: 600; color: var(--navy-2); }
 
+.stTextArea textarea:disabled { -webkit-text-fill-color: var(--text); color: var(--text); }
 .stTextInput input { border-radius: 12px; padding: .8rem 1rem; font-size: 1rem; }
 [data-testid="stFileUploaderDropzone"] {
     border: 2px dashed var(--teal); background: #F0FDFA; border-radius: 16px; padding: 1.6rem;
@@ -101,13 +102,15 @@ table.tbl tr:hover td { background: #F8FAFC; }
 [data-testid="stFileUploaderDropzone"] button p { font-size: 0; }
 [data-testid="stFileUploaderDropzone"] button p::after { content: "Fotoğraf Seç"; font-size: 1rem; }
 
-.stButton > button, .stDownloadButton > button, .stFormSubmitButton > button {
+.stButton > button, .stDownloadButton > button, .stFormSubmitButton > button,
+.stLinkButton > a {
     background: var(--orange); color: #fff; border: none; border-radius: 12px;
     padding: .75rem 1.6rem; font-weight: 700; font-size: 1.05rem;
 }
-.stButton > button:hover, .stDownloadButton > button:hover, .stFormSubmitButton > button:hover,
+.stButton > button:hover, .stDownloadButton > button:hover, .stFormSubmitButton > button:hover, .stLinkButton > a:hover,
 .stButton > button:active, .stButton > button:focus { background: #9A3412; color: #fff; }
-.stButton > button:disabled { background: #E2E8F0; color: #475569; }
+.stButton > button:disabled, .stLinkButton > a[disabled], .stLinkButton > a[aria-disabled="true"],
+.stLinkButton > button:disabled { background: #E2E8F0; color: #475569; }
 
 .tbl-kap { overflow-x: auto; }
 .gecmis { list-style: none; margin: 0; padding: 0; }
