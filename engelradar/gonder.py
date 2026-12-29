@@ -1,15 +1,9 @@
-"""Dilekçeyi kullanıcının kendi WhatsApp veya e-posta hesabında hazır açan bağlantılar.
-
-Uygulama hiçbir şey göndermez. Son düğmeye kullanıcı basar.
-"""
+"""Konumdan belediyeyi bulur ve belediyelerin iletişim bilgilerini tutar."""
 
 import math
 import re
 from dataclasses import dataclass
 from urllib.parse import quote
-
-# Windows, bundan uzun mailto bağlantılarını kesebiliyor.
-EN_UZUN_MAILTO = 1900
 
 
 @dataclass(frozen=True)
@@ -18,6 +12,7 @@ class Belediye:
     merkez: tuple
     whatsapp: str
     iletisim: str
+    eposta: str = ""  # Resmi siteden doğrulanmadan yazma. Boşken gerçek gönderim yapılmaz.
 
 
 # Yeni belediye eklerken bilgiyi belediyenin kendi duyurusundan al, tahmin etme.
@@ -49,14 +44,3 @@ def eposta_gecerli(adres):
 def whatsapp_linki(numara, metin):
     return f"https://wa.me/{numara}?text={quote(metin, safe='')}"
 
-
-def gmail_linki(alici, konu, metin):
-    return ("https://mail.google.com/mail/?view=cm&fs=1"
-            f"&to={quote(alici, safe='')}&su={quote(konu, safe='')}&body={quote(metin, safe='')}")
-
-
-def mailto_linki(alici, konu, metin):
-    """Çok uzun olursa None döner, çünkü dilekçenin sonu kesilebilir."""
-    metin = metin.replace("\n", "\r\n")
-    link = f"mailto:{quote(alici, safe='@')}?subject={quote(konu, safe='')}&body={quote(metin, safe='')}"
-    return link if len(link) <= EN_UZUN_MAILTO else None

@@ -22,11 +22,6 @@ def test_linkler_metni_eksiksiz_tasir():
     wa = urlsplit(gonder.whatsapp_linki("903661530000", DILEKCE))
     assert (wa.netloc, wa.path) == ("wa.me", "/903661530000")
     assert parse_qs(wa.query)["text"] == [DILEKCE]
-    gmail = parse_qs(urlsplit(gonder.gmail_linki("a@b.bel.tr", "Konu & 1", DILEKCE)).query)
-    assert (gmail["to"], gmail["su"], gmail["body"]) == (["a@b.bel.tr"], ["Konu & 1"], [DILEKCE])
-    mailto = urlsplit(gonder.mailto_linki("a@b.bel.tr", "Konu", "bir\niki"))
-    assert mailto.path == "a@b.bel.tr" and parse_qs(mailto.query)["body"] == ["bir\r\niki"]
-    assert gonder.mailto_linki("a@b.bel.tr", "Konu", "ş" * 1000) is None
 
 
 @pytest.mark.parametrize("adres, sonuc", [

@@ -17,7 +17,8 @@ Hacktoberfest Hackathon'unda (MLH x GDG) 6 saatte takım olarak geliştirildi.
 - Seçilen noktanın adresini otomatik yazma, gerekirse elle düzeltme
 - Gemini ile sorun adı, açıklama ve 1-5 arası risk puanı önerisi
 - Kaydetmeden önce öneriyi düzeltme
-- Dilekçeyi kullanıcının kendi WhatsApp, Gmail veya e-posta uygulamasında hazır açma
+- Dilekçeyi ve fotoğrafı, konumdaki belediyeye tek dokunuşla e-postayla gönderme (varsayılan: test modu)
+- Otomatik gönderim yoksa dilekçeyi WhatsApp'ta hazır açma
 - Dilekçeyi ve fotoğrafı indirme, `ENG-XXXXXX` biçiminde takip numarası
 
 **Vatandaş hesabı (isteğe bağlı)**
@@ -67,6 +68,16 @@ Diğer ayarlar aynı dosyaya `AD=değer` biçiminde eklenir. Hepsi isteğe bağl
 | `ENGELRADAR_PANEL_SIFRESI` | Belediye panelinin şifresi. Tanımlı değilse paneli herkes açabilir. |
 | `ENGELRADAR_ADRES_URL` | Yalnızca ortam değişkeni olarak okunur. Adres servisinin adresi. Boş bırakılırsa adres otomatik yazılmaz. Tanımlı değilse OpenStreetMap Nominatim kullanılır. |
 
+### Belediyeye e-posta gönderimi
+
+Ayrı bir Gmail hesabı aç, iki adımlı doğrulamayı aç ve bir [uygulama şifresi](https://myaccount.google.com/apppasswords) oluştur. Sonra bir kez çalıştır:
+
+```bash
+python -m engelradar.eposta
+```
+
+Uygulama **test modunda** başlar: bütün e-postalar belediyeye değil, senin yazdığın test adresine gider. Gerçek gönderimi açmak için `.env` dosyasına `ENGELRADAR_GERCEK_GONDERIM=evet` satırını ekle.
+
 ## Kullanım
 
 ```bash
@@ -85,7 +96,8 @@ engelradar/
   kayit.py          SQLite kayıtları ve durum geçmişi
   adres.py          Harita noktasından adres bulma
   dilekce.py        Dilekçe metni
-  gonder.py         WhatsApp ve e-posta bağlantıları
+  gonder.py         Belediyeler ve iletişim bilgileri
+  eposta.py         Dilekçeyi e-postayla gönderme ve hesap kurulumu
   harita.py         Haritalar ve konum düğmesi
   ayar.py           Ayarları okuma ve anahtarı kaydetme
   uyelik.py         Vatandaş hesapları ve şifre kontrolü
@@ -103,9 +115,10 @@ ruff check .
 
 ## Prototipin sınırları
 
-- Uygulama kullanıcı adına bir şey göndermez. Dilekçe kullanıcının kendi hesabında açılır, fotoğrafı ekleyip göndermek kullanıcıya kalır.
-- Hazır iletişim bilgisi yalnızca Kastamonu Belediyesi için vardır (WhatsApp). Diğer belediyelerde e-posta adresini kullanıcı yazar.
-- E-posta ve telefon doğrulanmaz, unutulan şifre sıfırlanamaz. İkisi için de mesaj gönderen bir servis gerekir.
+- E-postayla gönderim, belediyenin doğrulanmış adresi `engelradar/gonder.py` içinde kayıtlıysa çalışır. Şu an yalnızca Kastamonu Belediyesi tanımlı ve e-posta adresi henüz eklenmedi.
+- Belediye, seçilen noktanın kayıtlı belediye merkezine 10 km'den yakın olmasıyla bulunur, resmi sınırlara bakılmaz.
+- E-posta, imzalı dilekçenin yerine geçmeyebilir. Ulaşmayan e-postaların uyarısı gönderen hesaba düşer.
+- E-posta ve telefon doğrulanmaz, unutulan şifre sıfırlanamaz.
 - Sayfa yenilenince yeniden giriş yapmak gerekir.
 - Panelde tek ortak şifre vardır, kişiye özel hesap yoktur.
 - Risk puanı bir öneridir, uzman değerlendirmesi yerine geçmez.

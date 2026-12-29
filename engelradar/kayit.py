@@ -58,6 +58,21 @@ CREATE TABLE giris_denemesi (kimlik TEXT NOT NULL, zaman REAL NOT NULL);
 ALTER TABLE bildirim ADD COLUMN kullanici_id INTEGER REFERENCES kullanici(id) ON DELETE SET NULL;
 """
 
+# Sürüm 3: üyenin dilekçe adresi ve belediyeye gönderim kayıtları.
+SEMA_3 = """
+ALTER TABLE kullanici ADD COLUMN adres TEXT NOT NULL DEFAULT '';
+CREATE TABLE gonderim (
+    id INTEGER PRIMARY KEY,
+    no TEXT NOT NULL REFERENCES bildirim(no) ON DELETE CASCADE,
+    zaman TEXT NOT NULL,
+    belediye TEXT NOT NULL,
+    gercek INTEGER NOT NULL
+);
+"""
+
+# Hesabın kötüye kullanılmasını ve Gmail'in günlük sınırını aşmayı önler.
+GUNLUK_GONDERIM = 100
+
 ORNEKLER = [
     ("ENG-482910", "2026-10-24T10:00:00+03:00", "Tıkalı Yağmur Gideri",
      "Gider tıkandığı için su birikiyor, yaya ve engelli geçişi engelleniyor.",
@@ -113,7 +128,10 @@ class Kayitlar:
             if surum < 2:
                 for komut in SEMA_2.split(";"):
                     bag.execute(komut)
-                bag.execute("PRAGMA user_version = 2")
+            if surum < 3:
+                for komut in SEMA_3.split(";"):
+                    bag.execute(komut)
+                bag.execute("PRAGMA user_version = 3")
 
     @staticmethod
     def _yaz(bag, no, zaman, sorun, aciklama, konum, nokta, risk, durum, foto, ornek=0):
@@ -175,6 +193,28 @@ class Kayitlar:
                 bag.execute("INSERT INTO durum_gecmisi (no, zaman, durum) VALUES (?,?,?)",
                             (no, _simdi(), durum))
         return bool(degisti)
+
+    def gonderim_ayir(self, no, belediye, gercek):
+        """Göndermeden önce kayıt açar, böylece aynı dilekçe iki kez gitmez. İzin yoksa None."""
+        with self.baglan() as bag:
+            gitti = bag.execute("SELECT 1 FROM gonderim WHERE no = ? AND gercek = 1", (no,)).fetchone()
+            bugun = bag.execute("SELECT COUNT(*) FROM gonderim WHERE zaman >= ?",
+                                (_simdi()[:10],)).fetchone()[0]
+            if (gercek and gitti) or bugun >= GUNLUK_GONDERIM:
+                return None
+            return bag.execute("INSERT INTO gonderim (no, zaman, belediye, gercek) VALUES (?,?,?,?)",
+                               (no, _simdi(), belediye, int(gercek))).lastrowid
+
+    def gonderim_iptal(self, gonderim_id):
+        with self.baglan() as bag:
+            bag.execute("DELETE FROM gonderim WHERE id = ?", (gonderim_id,))
+
+    def son_gonderim(self, no):
+        """Varsa gerçek gönderimi, yoksa son test gönderimini döndürür."""
+        with self.baglan() as bag:
+            satir = bag.execute("SELECT zaman, belediye, gercek FROM gonderim WHERE no = ?"
+                                " ORDER BY gercek DESC, id DESC", (no,)).fetchone()
+        return dict(satir) if satir else None
 
     def ornekleri_sil(self):
         with self.baglan() as bag:

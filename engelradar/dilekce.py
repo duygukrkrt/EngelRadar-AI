@@ -29,14 +29,16 @@ Bildirim Takip Numarası: {takip_no}"""
 IMZA_ALANI = "\n\nAd Soyad:\nAdres:\nİmza:\n"
 
 
-def dilekceyi_doldur(dilekce, ad="", adres="", belediye="", nokta=None, imza_yeri=False):
+def dilekceyi_doldur(dilekce, ad="", adres="", belediye="", nokta=None, imza_yeri=False, iletisim=""):
     """Kayıtlı metne gönderenin bilgilerini, belediye adını ve harita bağlantısını ekler."""
     if belediye:
         makam = belediye.removesuffix(" Belediyesi").replace("i", "İ").upper()
         dilekce = dilekce.replace("BELEDİYE BAŞKANLIĞI", f"{makam} BELEDİYE BAŞKANLIĞI", 1)
     if ad and adres:
+        imza = "İmza:\n" if imza_yeri else ""
+        cevap = f"İletişim: {iletisim}\n" if iletisim else ""
         bas, _, son = dilekce.rpartition(IMZA_ALANI)
-        dilekce = f"{bas}\n\nAd Soyad: {ad}\nAdres: {adres}\n{'İmza:' + chr(10) if imza_yeri else ''}{son}"
+        dilekce = f"{bas}\n\nAd Soyad: {ad}\nAdres: {adres}\n{cevap}{imza}{son}"
     if nokta:
         dilekce += f"\nHarita: https://www.google.com/maps?q={nokta[0]:.5f},{nokta[1]:.5f}"
     return dilekce

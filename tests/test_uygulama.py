@@ -29,8 +29,10 @@ def alan(at, etiket):
     return next(a for a in at.text_input if etiket in a.label)
 
 
-def analize_gonder(konum="Test Sok.", foto=None, nokta=None, at=None):
+def analize_gonder(konum="Test Sok.", foto=None, nokta=None, at=None, uye=None):
     at = at or ac()
+    if uye:
+        at.session_state["kullanici_id"] = uye
     if nokta:
         at.session_state["nokta"] = nokta
     at.file_uploader[0].upload("a.png", foto or resim(), "image/png")
@@ -50,12 +52,7 @@ def test_bildirim_onaylanir_kaydedilir_ve_panelde_gorunur(monkeypatch):
     kayit = Kayitlar().listele()[0]
     assert (kayit["sorun"], kayit["risk"]) == ("<b>Çukur</b>", 5)
     assert kayit["no"] in at.success[0].value
-    assert "sizin yerinize göndermez" in " ".join(m.value for m in at.markdown)
-    assert "adınızı ve adresinizi" in at.info[0].value
-    alan(at, "Adınız").set_value("Ayşe Işık")
-    alan(at, "Kendi adresiniz").set_value("Ev Sok. 1").run()
-    assert "Ad Soyad: Ayşe Işık\nAdres: Ev Sok. 1" in at.text_area[0].value
-    assert "Ayşe" not in str(Kayitlar().listele())  # Kişisel bilgi veritabanına yazılmaz.
+    assert "gönderen e-posta hesabı henüz tanımlı değil" in at.info[0].value or "adresi henüz" in at.info[0].value
 
     panel = ac("Belediye")
     tablo = " ".join(h.proto.body for h in panel.get("html"))

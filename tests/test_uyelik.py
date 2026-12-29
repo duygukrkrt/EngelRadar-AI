@@ -91,7 +91,6 @@ def test_uye_yalnizca_kendi_bildirimlerini_gorur():
     analize_gonder(at=at)
     alan(at, "Sorun").set_value("Benim bildirimim")
     dugme(at, "Bildirimi Kaydet").click().run()
-    assert alan(at, "Adınız").value == "Ayşe Işık"
     at.sidebar.radio[0].set_value("👤 Hesabım").run()
     assert len(at.selectbox[0].options) == 1
 
