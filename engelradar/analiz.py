@@ -6,8 +6,10 @@ from pydantic import BaseModel, Field, ValidationError
 
 from .ayar import ayar_oku
 
-MODEL = "gemini-3.8-flash"
-ZAMAN_ASIMI_MS = 45_000
+# İlki yoğunsa, geç cevap verirse veya kotası dolduysa sıradaki denenir.
+MODELLER = ("gemini-3.8-flash", "gemini-3.5-flash-lite")
+# Google bu süreyi kendi tarafında da uygular ve dolunca 504 hatası verir.
+ZAMAN_ASIMI_MS = 60_000
 
 ISTEK = """Bu fotoğrafı kamusal alandaki bir engel veya altyapı sorunu açısından incele.
 Türkçe cevap ver. Yalnızca fotoğrafta gördüğünü yaz, tahmin ekleme.
@@ -45,7 +47,7 @@ def hata_nedeni(hata):
         elif kod == 403:
             neden = "Bu API anahtarının Gemini'yi kullanma izni yok."
         elif kod == 404:
-            neden = f"{MODEL} modeli bu anahtarla kullanılamıyor."
+            neden = "Gemini modeli bu anahtarla kullanılamıyor."
         elif kod == 429:
             neden = "Gemini kullanım sınırı doldu. Biraz bekleyin veya hesabınızın kotasına bakın."
         elif kod >= 500:
@@ -72,19 +74,42 @@ def _istemci(anahtar):
     return genai.Client(
         vertexai=False,
         api_key=anahtar,
-        http_options=genai.types.HttpOptions(
-            timeout=ZAMAN_ASIMI_MS,
-            retry_options=genai.types.HttpRetryOptions(
-                attempts=2, http_status_codes=[500, 502, 503, 504]),
-        ),
+        http_options=genai.types.HttpOptions(timeout=ZAMAN_ASIMI_MS),
     )
+
+
+def _baska_model_denensin(hata):
+    if isinstance(hata, errors.APIError):
+        return hata.code in (404, 429) or hata.code >= 500
+    return any(sinif.__name__ == "TimeoutException" for sinif in type(hata).__mro__)
+
+
+def _uret(istemci, icerik, ayar=None):
+    """Modelleri sırayla dener ve ilk cevabın metnini döndürür."""
+    for model in MODELLER:
+        try:
+            cevap = istemci.models.generate_content(
+                model=model, contents=icerik,
+                config={"thinking_config": {"thinking_level": "low"}, **(ayar or {})})
+            return cevap.text or ""
+        except Exception as hata:
+            _gunluge_yaz(model, hata)
+            if model == MODELLER[-1] or not _baska_model_denensin(hata):
+                raise
+
+
+def _gunluge_yaz(model, hata):
+    ayrinti = f"{type(hata).__name__}: {hata}"
+    if api_anahtari():
+        ayrinti = ayrinti.replace(api_anahtari(), "***")
+    print(f"Gemini ({model}) cevap vermedi: {ayrinti}", flush=True)
 
 
 def baglantiyi_dene(anahtar):
     """Anahtarla kısa bir istek gönderir. Çalışmazsa nedenini AnalizHatasi ile söyler."""
     istemci = _istemci(anahtar)
     try:
-        istemci.models.generate_content(model=MODEL, contents="Yalnızca tamam yaz.")
+        _uret(istemci, "Yalnızca tamam yaz.")
     except Exception as hata:
         raise AnalizHatasi(hata_nedeni(hata)) from hata
 
@@ -93,23 +118,16 @@ def analiz_et(foto_jpeg, istemci=None):
     """JPEG baytlarını analiz eder. Sonuç alınamazsa AnalizHatasi verir."""
     istemci = istemci or _istemci(api_anahtari())
     try:
-        cevap = istemci.models.generate_content(
-            model=MODEL,
-            contents=[
-                ISTEK,
-                genai.types.Part.from_bytes(data=foto_jpeg, mime_type="image/jpeg"),
-            ],
-            config={
-                "response_mime_type": "application/json",
-                "response_json_schema": Analiz.model_json_schema(),
-            },
+        metin = _uret(
+            istemci,
+            [ISTEK, genai.types.Part.from_bytes(data=foto_jpeg, mime_type="image/jpeg")],
+            {"response_mime_type": "application/json",
+             "response_json_schema": Analiz.model_json_schema()},
         )
-        sonuc = Analiz.model_validate_json(cevap.text or "")
+        sonuc = Analiz.model_validate_json(metin)
     except Exception as hata:
-        ayrinti = f"{type(hata).__name__}: {hata}"
-        if api_anahtari():
-            ayrinti = ayrinti.replace(api_anahtari(), "***")
-        print(f"Gemini analizi yapılamadı: {ayrinti}", flush=True)
+        if isinstance(hata, ValidationError):
+            _gunluge_yaz("cevap biçimi", hata)
         raise AnalizHatasi(hata_nedeni(hata)) from hata
     sonuc.sorun = " ".join(sonuc.sorun.split())[:80]
     sonuc.aciklama = " ".join(sonuc.aciklama.split())[:500]

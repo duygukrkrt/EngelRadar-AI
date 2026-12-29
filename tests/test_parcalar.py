@@ -9,7 +9,7 @@ from google.genai import errors
 from PIL import Image
 
 from engelradar import adres
-from engelradar.analiz import AnalizHatasi, analiz_et
+from engelradar.analiz import MODELLER, AnalizHatasi, analiz_et
 from engelradar.fotograf import fotograf_hazirla
 from engelradar.kayit import COZULDU, YENI, Kayitlar
 
@@ -148,3 +148,22 @@ def test_baglanti_hatasi_nedenini_soyler(monkeypatch, dinle, beklenen):
         monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"http://127.0.0.1:{soket.getsockname()[1]}")
         with pytest.raises(AnalizHatasi, match=beklenen):
             analiz_et(b"foto")
+
+
+@pytest.mark.parametrize("kod, denenen", [(504, 2), (429, 2), (401, 1)])
+def test_yogun_model_yerine_digeri_denenir(kod, denenen):
+    modeller = []
+
+    def uret(model, **_):
+        modeller.append(model)
+        if len(modeller) == 1:
+            raise errors.APIError(kod, {"error": {"message": "x"}})
+        return SimpleNamespace(text=json.dumps(
+            {"sorun_var": True, "sorun": "Çukur", "aciklama": "", "risk": 3}))
+    sahte = SimpleNamespace(models=SimpleNamespace(generate_content=uret))
+    if denenen == 1:
+        with pytest.raises(AnalizHatasi):
+            analiz_et(b"", sahte)
+    else:
+        assert analiz_et(b"", sahte).sorun == "Çukur"
+    assert modeller == list(MODELLER[:denenen])

@@ -103,4 +103,4 @@ ruff check .
 
 ## Teknolojiler
 
-Python, Streamlit, Google Gemini API (`gemini-3.8-flash`), SQLite, Folium / OpenStreetMap, Pillow
+Python, Streamlit, Google Gemini API (`gemini-3.8-flash`, yoğunsa `gemini-3.5-flash-lite`), SQLite, Folium / OpenStreetMap, Pillow
