@@ -12,7 +12,7 @@ Hacktoberfest Hackathon'unda (MLH x GDG) 6 saatte takım olarak geliştirildi.
 
 **Vatandaş portalı**
 
-- Fotoğraf yükleme, adres yazma ve konumu haritadan veya telefonun konumundan seçme
+- Fotoğraf yükleme ve konumu adres yazarak, haritadan veya telefonun konumundan verme
 - Fotoğrafta konum bilgisi varsa haritada otomatik işaretleme
 - Gemini ile sorun adı, açıklama ve 1-5 arası risk puanı önerisi
 - Kaydetmeden önce öneriyi düzeltme

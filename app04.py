@@ -69,13 +69,17 @@ def bildirim_formu(kayitlar):
     if foto:
         st.image(foto, caption="Yüklenen görsel", width="stretch")
 
-    konum = st.text_input("📍 Konum / Adres", placeholder="Örn: Merkez Mah. Atatürk Cad. No:12",
+    konum = st.text_input("📍 Konum / Adres (haritada işaretlerseniz isteğe bağlı)", placeholder="Örn: Merkez Mah. Atatürk Cad. No:12",
                           max_chars=200, key=f"konum_{sira}").strip()
     nokta_alani(sira)
+    if not konum and (nokta := st.session_state.get("nokta")):
+        konum = f"Haritada işaretlenen nokta ({nokta[0]:.5f}, {nokta[1]:.5f})"
 
     if st.button("🚀 Analiz Et"):
-        if not foto or not konum:
-            st.warning("Lütfen bir fotoğraf yükleyin ve konum adresini girin!")
+        eksikler = ([] if foto else ["bir fotoğraf yükleyin"]) + (
+            [] if konum else ["adresi yazın veya haritada bir nokta seçin"])
+        if eksikler:
+            st.warning(f"Lütfen {' ve '.join(eksikler)}.")
         else:
             with st.spinner("Yapay zekâ fotoğrafı analiz ediyor..."):
                 st.session_state["taslak"] = taslak_hazirla(foto)
@@ -146,7 +150,8 @@ def onay_formu(kayitlar, foto, konum):
     if not kaydet:
         return
     if not sorun.strip() or not konum:
-        st.warning("Sorun adı ve konum boş bırakılamaz.")
+        st.warning("Lütfen sorunun adını yazın." if konum else
+                   "Lütfen adresi yazın veya haritada bir nokta seçin.")
         return
     st.session_state["son_kayit"] = kayitlar.ekle(
         sorun, aciklama, konum, st.session_state.get("nokta"), risk, foto)

@@ -29,8 +29,10 @@ def alan(at, etiket):
     return next(a for a in at.text_input if etiket in a.label)
 
 
-def analize_gonder(konum="Test Sok.", foto=None):
+def analize_gonder(konum="Test Sok.", foto=None, nokta=None):
     at = ac()
+    if nokta:
+        at.session_state["nokta"] = nokta
     at.file_uploader[0].upload("a.png", foto or resim(), "image/png")
     alan(at, "Konum").set_value(konum)
     dugme(at, "Analiz Et").click().run()
@@ -71,10 +73,23 @@ def test_analiz_yoksa_kullanici_kendisi_yazar():
     assert Kayitlar().listele()[0]["sorun"] == "Kapalı rampa"
 
 
-@pytest.mark.parametrize("konum, foto", [("   ", None), ("Test", b"bozuk")])
-def test_eksik_bilgiyle_analiz_baslamaz(konum, foto):
+def test_haritada_secilen_nokta_adres_yerine_gecer():
+    at = analize_gonder(konum="", nokta=(41.42847, 33.77055))
+    alan(at, "Sorun").set_value("Çöp birikmesi")
+    dugme(at, "Bildirimi Kaydet").click().run()
+    kayit = Kayitlar().listele()[0]
+    assert (kayit["enlem"], kayit["boylam"]) == (41.42847, 33.77055)
+    assert "(41.42847, 33.77055)" in kayit["konum"] and kayit["konum"] in kayit["dilekce"]
+
+
+@pytest.mark.parametrize("konum, foto, uyari", [
+    ("   ", None, "Lütfen adresi yazın veya haritada bir nokta seçin."),
+    ("Test", b"bozuk", "Lütfen bir fotoğraf yükleyin."),
+    ("", b"bozuk", "Lütfen bir fotoğraf yükleyin ve adresi yazın veya haritada bir nokta seçin."),
+])
+def test_uyari_yalnizca_eksik_olani_soyler(konum, foto, uyari):
     at = analize_gonder(konum, foto)
-    assert "Lütfen" in at.warning[0].value
+    assert at.warning[0].value == uyari
     assert not at.slider
 
 
