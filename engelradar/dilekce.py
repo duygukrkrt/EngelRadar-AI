@@ -1,5 +1,7 @@
 """Bildirimden dilekçe metni üretir."""
 
+import re
+
 
 def dilekce_yaz(takip_no, tarih, konum, sorun, aciklama, risk):
     ayrinti = f"\nAÇIKLAMA: {aciklama}" if aciklama else ""
@@ -20,25 +22,26 @@ TESPİT EDİLEN SORUN: {sorun} (Risk Skoru: {risk}/5){ayrinti}
 Saygılarımla,
 
 Ad Soyad:
-Adres:
+İletişim:
 İmza:
 
 Bildirim Takip Numarası: {takip_no}"""
 
 
-IMZA_ALANI = "\n\nAd Soyad:\nAdres:\nİmza:\n"
+# İlk sürümlerde kaydedilen dilekçelerde "İletişim" yerine "Adres" satırı vardır.
+IMZA_ALANI = re.compile(r"\n\nAd Soyad:\n(?:Adres|İletişim):\nİmza:\n")
 
 
-def dilekceyi_doldur(dilekce, ad="", adres="", belediye="", nokta=None, imza_yeri=False, iletisim=""):
+def dilekceyi_doldur(dilekce, ad, iletisim, belediye="", nokta=None, imza_yeri=False):
     """Kayıtlı metne gönderenin bilgilerini, belediye adını ve harita bağlantısını ekler."""
     if belediye:
         makam = belediye.removesuffix(" Belediyesi").replace("i", "İ").upper()
         dilekce = dilekce.replace("BELEDİYE BAŞKANLIĞI", f"{makam} BELEDİYE BAŞKANLIĞI", 1)
-    if ad and adres:
+    if alanlar := list(IMZA_ALANI.finditer(dilekce)):
+        son = alanlar[-1]
         imza = "İmza:\n" if imza_yeri else ""
-        cevap = f"İletişim: {iletisim}\n" if iletisim else ""
-        bas, _, son = dilekce.rpartition(IMZA_ALANI)
-        dilekce = f"{bas}\n\nAd Soyad: {ad}\nAdres: {adres}\n{cevap}{imza}{son}"
+        dilekce = (f"{dilekce[:son.start()]}\n\nAd Soyad: {ad}\nİletişim: {iletisim}\n{imza}"
+                   f"{dilekce[son.end():]}")
     if nokta:
         dilekce += f"\nHarita: https://www.google.com/maps?q={nokta[0]:.5f},{nokta[1]:.5f}"
     return dilekce

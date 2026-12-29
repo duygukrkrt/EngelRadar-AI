@@ -93,14 +93,9 @@ class Uyeler:
 
     def bul(self, kullanici_id):
         with self._baglan() as bag:
-            uye = bag.execute("SELECT id, ad, soyad, eposta, telefon, adres FROM kullanici WHERE id = ?",
+            uye = bag.execute("SELECT id, ad, soyad, eposta, telefon FROM kullanici WHERE id = ?",
                               (kullanici_id,)).fetchone()
         return dict(uye) if uye else None
-
-    def adres_yaz(self, kullanici_id, adres):
-        with self._baglan() as bag:
-            bag.execute("UPDATE kullanici SET adres = ? WHERE id = ?",
-                        (" ".join(adres.split())[:200], kullanici_id))
 
     def sil(self, kullanici_id):
         """Hesabı siler. Bildirimler kalır ama kimseye bağlı olmaz."""

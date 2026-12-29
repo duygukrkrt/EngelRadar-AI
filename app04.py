@@ -59,7 +59,10 @@ def vatandas_sayfasi(kayitlar):
             <div class="step"><div class="num">4</div><div><b>Belediyeye gönderin</b><small>Konumdaki belediyeye tek dokunuşla gider.</small></div></div>
         </div>""")
     with sol:
-        if "son_kayit" in st.session_state:
+        if not giren_uye(kayitlar):
+            st.subheader("Bildirim yapmak için giriş yapın")
+            uyelik_sekmeleri(kayitlar)
+        elif "son_kayit" in st.session_state:
             kayit_sonucu(kayitlar)
         else:
             bildirim_formu(kayitlar)
@@ -81,19 +84,16 @@ def kayit_noktasi(kayit):
 
 
 def gonderen_bilgisi(kayitlar):
-    """Dilekçeye yazılacak ad, adres ve iletişim. Üyede hesaptan, diğerlerinde formdan gelir."""
+    """Dilekçeye yazılacak (ad soyad, iletişim). İkisi de hesaptan gelir."""
     uye = giren_uye(kayitlar)
-    if uye:
-        return {"ad": f"{uye['ad']} {uye['soyad']}", "adres": uye["adres"],
-                "iletisim": uye["eposta"] or uye["telefon"]}
-    return st.session_state.get("gonderen", {"ad": "", "adres": "", "iletisim": ""})
+    return f"{uye['ad']} {uye['soyad']}", uye["eposta"] or uye["telefon"]
 
 
 def belediyeye_gonder(kayitlar, no):
     """Dilekçeyi ve fotoğrafı gönderir. Olmazsa nedenini ekranda göstermek üzere saklar."""
     kayit = kayitlar.bul(no)
     belediye = gonder.yakin_belediye(kayit_noktasi(kayit))
-    kisi = gonderen_bilgisi(kayitlar)
+    ad, iletisim = gonderen_bilgisi(kayitlar)
     st.session_state.pop("gonderim_hatasi", None)
     if neden := eposta.engel(belediye):
         st.session_state["gonderim_hatasi"] = neden
@@ -102,12 +102,11 @@ def belediyeye_gonder(kayitlar, no):
     if gonderim_id is None:
         st.session_state["gonderim_hatasi"] = "Bu dilekçe zaten gönderildi veya günlük gönderim sınırı doldu."
         return
-    metin = dilekceyi_doldur(kayit["dilekce"], kisi["ad"], kisi["adres"], belediye.ad,
-                             kayit_noktasi(kayit), iletisim=kisi["iletisim"])
+    metin = dilekceyi_doldur(kayit["dilekce"], ad, iletisim, belediye.ad, kayit_noktasi(kayit))
     try:
         with st.spinner(f"{belediye.ad} için e-posta gönderiliyor..."):
             eposta.dilekce_gonder(belediye, f"Erişim engeli bildirimi: {kayit['sorun']} ({no})", metin,
-                                  kayitlar.foto(no), f"{no}.jpg", kisi["iletisim"])
+                                  kayitlar.foto(no), f"{no}.jpg", iletisim)
     except eposta.GonderimHatasi as hata:
         kayitlar.gonderim_iptal(gonderim_id)
         st.session_state["gonderim_hatasi"] = str(hata)
@@ -115,7 +114,6 @@ def belediyeye_gonder(kayitlar, no):
 
 def gonderim_bolumu(kayitlar, kayit):
     belediye = gonder.yakin_belediye(kayit_noktasi(kayit))
-    kisi = gonderen_bilgisi(kayitlar)
     gonderim = kayitlar.son_gonderim(kayit["no"])
     neden = eposta.engel(belediye)
     if gonderim and gonderim["gercek"]:
@@ -129,20 +127,17 @@ def gonderim_bolumu(kayitlar, kayit):
             st.warning(f"Belediyeye gönderilemedi. {hata}")
         elif neden:
             st.info(f"Belediyeye otomatik gönderilemiyor. {neden}")
-        if not neden:
-            if not (kisi["ad"] and kisi["adres"]):
-                st.info("Göndermek için adınız ve adresiniz gerekli. Hesabım sayfasından ekleyin.")
-            elif st.button("📨 Yeniden Gönder" if gonderim else f"📨 {belediye.ad}'ne Gönder"):
-                belediyeye_gonder(kayitlar, kayit["no"])
-                st.rerun()
+        if not neden and st.button("📨 Yeniden Gönder" if gonderim else f"📨 {belediye.ad}'ne Gönder"):
+            belediyeye_gonder(kayitlar, kayit["no"])
+            st.rerun()
     with st.expander("Dilekçeyi gör veya kendim göndereyim"):
-        elle_gonderme(kayitlar, kayit, belediye, kisi)
+        elle_gonderme(kayitlar, kayit, belediye)
 
 
-def elle_gonderme(kayitlar, kayit, belediye, kisi):
-    bilgiler = (kayit["dilekce"], kisi["ad"], kisi["adres"], belediye.ad if belediye else "",
+def elle_gonderme(kayitlar, kayit, belediye):
+    bilgiler = (kayit["dilekce"], *gonderen_bilgisi(kayitlar), belediye.ad if belediye else "",
                 kayit_noktasi(kayit))
-    metin = dilekceyi_doldur(*bilgiler, iletisim=kisi["iletisim"])
+    metin = dilekceyi_doldur(*bilgiler)
     st.text_area("Dilekçe metni", metin, height=300, disabled=True)
     # Baştaki işaret, Not Defteri ve Word'ün Türkçe harfleri doğru açmasını sağlar.
     st.download_button("📄 Dilekçeyi İndir", dilekceyi_doldur(*bilgiler, imza_yeri=True).encode("utf-8-sig"),
@@ -158,9 +153,6 @@ def elle_gonderme(kayitlar, kayit, belediye, kisi):
 def bildirim_formu(kayitlar):
     sira = st.session_state.setdefault("form_no", 0)  # Artınca bütün form alanları boşalır.
     st.subheader("📝 Sorun Bildirim Formu")
-    if not st.session_state.get("kullanici_id"):
-        st.caption("Üye olmadan da bildirebilirsiniz. Hesabım sayfasından giriş yaparsanız adınız ve "
-                   "adresiniz her seferinde sorulmaz.")
     yuklenen = st.file_uploader("Sorunun fotoğrafı (JPG veya PNG)", type=["jpg", "jpeg", "png"],
                                 max_upload_size=20, key=f"foto_{sira}")
     st.caption("Fotoğraf, analiz için Google Gemini'ye gönderilir ve bu uygulamada saklanır. "
@@ -240,27 +232,6 @@ def taslak_hazirla(foto):
     return {"uyari": None, "sorun": sonuc.sorun, "aciklama": sonuc.aciklama, "risk": sonuc.risk}
 
 
-def gonderen_alanlari(kayitlar, belediye):
-    """Üyeye bilinen bilgisi sorulmaz. (ad, adres, iletişim) döndürür."""
-    if eposta.gercek_mi():
-        st.markdown(f"📮 Dilekçe ve fotoğraf **{belediye.ad}** adresine e-postayla gönderilecek.")
-    else:
-        st.markdown(f"🧪 Test modu: e-posta **{belediye.ad}** yerine test adresine gidecek.")
-    kisi = gonderen_bilgisi(kayitlar)
-    if giren_uye(kayitlar):
-        if kisi["adres"]:
-            st.caption(f"Gönderen: {kisi['ad']}. Bilgiler hesabınızdan alınır.")
-            return kisi["ad"], kisi["adres"], kisi["iletisim"]
-        adres = st.text_input("Kendi adresiniz", max_chars=200, autocomplete="street-address")
-        st.caption("Adresiniz hesabınıza kaydedilir, bir daha sorulmaz.")
-        return kisi["ad"], adres.strip(), kisi["iletisim"]
-    ad = st.text_input("Adınız ve soyadınız", kisi["ad"], max_chars=130, autocomplete="name")
-    adres = st.text_input("Kendi adresiniz", kisi["adres"], max_chars=200, autocomplete="street-address")
-    iletisim = st.text_input("Cevap için e-posta veya telefon (isteğe bağlı)", kisi["iletisim"], max_chars=120)
-    st.caption("Bu bilgiler yalnızca dilekçeye yazılır, veritabanına kaydedilmez.")
-    return tuple(" ".join(d.split()) for d in (ad, adres, iletisim))
-
-
 def onay_formu(kayitlar, foto, konum):
     taslak = st.session_state["taslak"]
     if taslak["uyari"]:
@@ -273,9 +244,12 @@ def onay_formu(kayitlar, foto, konum):
         risk = st.slider("Risk puanı (1 düşük, 5 kritik)", 1, 5, taslak["risk"])
         belediye = gonder.yakin_belediye(st.session_state.get("nokta"))
         neden = eposta.engel(belediye)
-        ad, adres, iletisim = ("", "", "") if neden else gonderen_alanlari(kayitlar, belediye)
         if neden:
             st.caption(f"Bildirim kaydedilir ama belediyeye otomatik gönderilmez. {neden}")
+        elif eposta.gercek_mi():
+            st.caption(f"📮 Dilekçe, fotoğraf, adınız ve iletişim bilginiz {belediye.ad} adresine gönderilecek.")
+        else:
+            st.caption(f"🧪 Test modu: e-posta {belediye.ad} yerine test adresine gidecek.")
         kaydet = st.form_submit_button("✅ Bildirimi Kaydet" if neden else "📨 Kaydet ve Belediyeye Gönder")
     if not kaydet:
         return
@@ -283,17 +257,9 @@ def onay_formu(kayitlar, foto, konum):
         st.warning("Lütfen sorunun adını yazın." if konum else
                    "Lütfen adresi yazın veya haritada bir nokta seçin.")
         return
-    if not neden and not (ad and adres):
-        st.warning("Dilekçe için adınızı ve adresinizi yazın.")
-        return
-    kullanici_id = st.session_state.get("kullanici_id")
-    if not neden and kullanici_id:
-        Uyeler(kayitlar).adres_yaz(kullanici_id, adres)
-    elif not neden:
-        st.session_state["gonderen"] = {"ad": ad, "adres": adres, "iletisim": iletisim}
     st.session_state["son_kayit"] = kayitlar.ekle(
         sorun, aciklama, konum, st.session_state.get("nokta"), risk, foto,
-        kullanici_id)
+        st.session_state["kullanici_id"])
     if not neden:
         belediyeye_gonder(kayitlar, st.session_state["son_kayit"])
     for ad in ("taslak", "foto", "foto_kimlik", "nokta", "son_tik", "adres_sorulacak",
@@ -334,6 +300,10 @@ def hesap_sayfasi(kayitlar):
     if uye:
         uye_bildirimleri(kayitlar, uye)
         return
+    uyelik_sekmeleri(kayitlar)
+
+
+def uyelik_sekmeleri(kayitlar):
     giris, kayit = st.tabs(["Giriş Yap", "Üye Ol"])
     with giris:
         giris_formu(Uyeler(kayitlar))
@@ -377,7 +347,7 @@ def uyelik_formu(uyeler):
                               max_chars=EN_UZUN_SIFRE, autocomplete="new-password")
         tekrar = st.text_input("Şifre tekrar", type="password", max_chars=EN_UZUN_SIFRE,
                                autocomplete="new-password")
-        st.caption("Bilgileriniz yalnızca bu uygulamada saklanır. Hesabınızı istediğiniz zaman "
+        st.caption("Adınız ve iletişim bilginiz bildirimlerinizin dilekçesine yazılır. Hesabınızı istediğiniz zaman "
                    "silebilirsiniz. Şifrenizi unutursanız şimdilik sıfırlanamaz, not edin.")
         gonderildi = st.form_submit_button("Üye Ol")
     if gonderildi:
@@ -408,16 +378,10 @@ def uye_bildirimleri(kayitlar, uye):
     st.divider()
     st.subheader("Hesap")
     st.text(f"{uye['ad']} {uye['soyad']}\n" + "\n".join(filter(None, (uye["eposta"], uye["telefon"]))))
-    with st.form("adresim"):
-        adres = st.text_input("Adresim (dilekçelere yazılır)", uye["adres"], max_chars=200,
-                              autocomplete="street-address")
-        if st.form_submit_button("Adresi Kaydet"):
-            Uyeler(kayitlar).adres_yaz(uye["id"], adres)
-            st.rerun()
     if st.button("Çıkış Yap"):
         oturum_kapat()
     with st.expander("Hesabımı sil"):
-        st.write("Adınız, adresiniz, iletişim bilgileriniz ve şifreniz silinir. Bildirimleriniz ve fotoğrafları "
+        st.write("Adınız, iletişim bilgileriniz ve şifreniz silinir. Bildirimleriniz ve fotoğrafları "
                  "adınıza bağlı olmadan kalır.")
         onay = st.checkbox("Hesabımı silmek istiyorum")
         if st.button("Hesabı Kalıcı Olarak Sil", disabled=not onay):

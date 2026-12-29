@@ -21,7 +21,7 @@ Hacktoberfest Hackathon'unda (MLH x GDG) 6 saatte takım olarak geliştirildi.
 - Otomatik gönderim yoksa dilekçeyi WhatsApp'ta hazır açma
 - Dilekçeyi ve fotoğrafı indirme, `ENG-XXXXXX` biçiminde takip numarası
 
-**Vatandaş hesabı (isteğe bağlı)**
+**Vatandaş hesabı (bildirim yapmak için gerekir)**
 
 - Ad, soyad, şifre ve e-posta veya telefondan en az biriyle üyelik
 - Kendi bildirimlerini ve durumlarını tek sayfada görme
@@ -117,6 +117,7 @@ ruff check .
 
 - E-postayla gönderim, belediyenin doğrulanmış adresi `engelradar/gonder.py` içinde kayıtlıysa çalışır. Şu an yalnızca Kastamonu Belediyesi tanımlı ve e-posta adresi henüz eklenmedi.
 - Belediye, seçilen noktanın kayıtlı belediye merkezine 10 km'den yakın olmasıyla bulunur, resmi sınırlara bakılmaz.
+- Dilekçede gönderenin ev adresi yoktur, adı ve hesabındaki e-posta veya telefon yazılır. Belediye bunu resmi başvuru saymayabilir.
 - E-posta, imzalı dilekçenin yerine geçmeyebilir. Ulaşmayan e-postaların uyarısı gönderen hesaba düşer.
 - E-posta ve telefon doğrulanmaz, unutulan şifre sıfırlanamaz.
 - Sayfa yenilenince yeniden giriş yapmak gerekir.

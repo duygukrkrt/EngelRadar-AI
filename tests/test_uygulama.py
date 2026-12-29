@@ -9,6 +9,7 @@ from streamlit.testing.v1 import AppTest
 import engelradar.analiz
 from engelradar.analiz import Analiz
 from engelradar.kayit import Kayitlar
+from engelradar.uyelik import Uyeler, UyelikHatasi
 
 UYGULAMA = str(Path(__file__).parent.parent / "app04.py")
 
@@ -29,10 +30,19 @@ def alan(at, etiket):
     return next(a for a in at.text_input if etiket in a.label)
 
 
+def uye_ac():
+    uyeler = Uyeler(Kayitlar())
+    try:
+        return uyeler.uye_ol("Ayşe", "Işık", "ayse@ornek.com", "", "uzun-sifre-1")
+    except UyelikHatasi:
+        return uyeler.giris("ayse@ornek.com", "uzun-sifre-1")
+
+
 def analize_gonder(konum="Test Sok.", foto=None, nokta=None, at=None, uye=None):
-    at = at or ac()
-    if uye:
-        at.session_state["kullanici_id"] = uye
+    if at is None:
+        at = ac()
+        at.session_state["kullanici_id"] = uye or uye_ac()
+        at.run()
     if nokta:
         at.session_state["nokta"] = nokta
     at.file_uploader[0].upload("a.png", foto or resim(), "image/png")
@@ -112,3 +122,13 @@ def test_ornekler_silinince_panel_bos_acilir():
     at = ac("Belediye")
     dugme(at, "Örnek").click().run()
     assert not at.exception and "Henüz bildirim yok" in at.info[0].value
+
+
+def test_giris_yapmadan_bildirim_yapilamaz():
+    at = ac()
+    assert not at.file_uploader
+    alan(at, "E-posta veya telefon").set_value("ayse@ornek.com")
+    uye_ac()
+    next(a for a in at.text_input if a.label == "Şifre").set_value("uzun-sifre-1")
+    dugme(at, "Giriş Yap").click().run()
+    assert at.file_uploader and not at.exception

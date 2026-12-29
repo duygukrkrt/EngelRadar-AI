@@ -52,22 +52,18 @@ def gercek(monkeypatch):
         dataclasses.replace(b, eposta=BELEDIYE_ADRESI) for b in gonder.BELEDIYELER))
 
 
-def bildir(nokta=NOKTA, **bilgi):
-    at = analize_gonder(nokta=nokta)
+def bildir(nokta=NOKTA, uye=None):
+    at = analize_gonder(nokta=nokta, uye=uye)
     alan(at, "Sorun").set_value("Çukur")
-    for etiket, deger in bilgi.items():
-        alan(at, etiket).set_value(deger)
+    assert [a.label for a in at.text_input][1:] == ["Sorun"]  # Kişisel bilgi sorulmaz.
     dugme(at, "Kaydet").click().run()
     assert not at.exception
     return at
 
 
-KISI = {"Adınız": "Ayşe Işık", "Kendi": "Ev Sok. 1", "Cevap": "ayse@ornek.com"}
-
-
 def test_test_modunda_belediyeye_gitmez(kutu, gercek, monkeypatch):
     monkeypatch.setenv("ENGELRADAR_GERCEK_GONDERIM", "")
-    at = bildir(**KISI)
+    at = bildir()
     assert [i["To"] for i in kutu] == ["test@ornek.com"]
     assert kutu[0]["Subject"].startswith("[TEST]")
     assert any("Belediyeye bir şey gitmedi" in i.value for i in at.info)
@@ -75,51 +71,34 @@ def test_test_modunda_belediyeye_gitmez(kutu, gercek, monkeypatch):
 
 
 def test_gercek_modda_tek_dokunusla_belediyeye_gider(kutu, gercek):
-    at = bildir(**KISI)
+    at = bildir()
     ileti, = kutu
     assert (ileti["To"], ileti["Reply-To"]) == (BELEDIYE_ADRESI, "ayse@ornek.com")
     metin = ileti.get_body().get_content()
-    assert "KASTAMONU BELEDİYE BAŞKANLIĞI" in metin and "Ad Soyad: Ayşe Işık" in metin
+    assert "KASTAMONU BELEDİYE BAŞKANLIĞI" in metin and "Ad Soyad: Ayşe Işık\nİletişim: ayse@ornek.com" in metin.replace("\r", "")
     ek, = ileti.iter_attachments()
     kayit = Kayitlar().listele()[0]
     assert ek.get_content() == Kayitlar().foto(kayit["no"])
     assert any("e-postayla gönderildi" in s.value for s in at.success)
     assert not any("Gönder" in b.label for b in at.button)
     assert Kayitlar().gonderim_ayir(kayit["no"], "x", True) is None  # Aynı dilekçe ikinci kez gitmez.
-    assert "Ayşe" not in str(kayit)
 
 
-def test_uyenin_adresi_bir_kez_sorulur(kutu, gercek):
-    uyeler = Uyeler(Kayitlar())
-    uye = uyeler.uye_ol("Ali", "Can", "", "05321234567", "uzun-sifre-1")
-    for ilk in (True, False):
-        at = analize_gonder(nokta=NOKTA, uye=uye)
-        alan(at, "Sorun").set_value("Çukur")
-        etiketler = [a.label for a in at.text_input]
-        assert not any("Adınız" in e for e in etiketler)
-        assert any("Kendi" in e for e in etiketler) == ilk
-        if ilk:
-            alan(at, "Kendi").set_value("Ev 5")
-        dugme(at, "Kaydet").click().run()
-    assert uyeler.bul(uye)["adres"] == "Ev 5"
-    assert "Ad Soyad: Ali Can\nAdres: Ev 5\nİletişim: +905321234567" in (
-        kutu[1].get_body().get_content().replace("\r", ""))
+def test_yalnizca_telefonu_olan_uye(kutu, gercek):
+    uye = Uyeler(Kayitlar()).uye_ol("Ali", "Can", "", "05321234567", "uzun-sifre-1")
+    bildir(uye=uye)
+    assert "İletişim: +905321234567" in kutu[0].get_body().get_content()
+    assert kutu[0]["Reply-To"] is None
 
 
 def test_gonderilemezse_bildirim_kalir_ve_yeniden_denenir(kutu, gercek, monkeypatch):
     monkeypatch.setattr(Sunucu, "gonderim_hatasi", smtplib.SMTPServerDisconnected("x"))
-    at = bildir(**KISI)
+    at = bildir()
     assert len(Kayitlar().listele()) == 4
     assert any("gönderilemedi" in w.value for w in at.warning) and not kutu
     monkeypatch.setattr(Sunucu, "gonderim_hatasi", None)
     dugme(at, "Gönder").click().run()
     assert len(kutu) == 1 and not at.warning
-
-
-def test_adsiz_gonderilmez(kutu):
-    at = bildir()
-    assert any("adınızı ve adresinizi" in w.value for w in at.warning)
-    assert not kutu and len(Kayitlar().listele()) == 3
 
 
 def test_adresi_bilinmeyen_belediyeye_gonderilmez(kutu, monkeypatch):

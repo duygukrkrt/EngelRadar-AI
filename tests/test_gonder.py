@@ -8,14 +8,14 @@ from engelradar.dilekce import dilekce_yaz, dilekceyi_doldur
 DILEKCE = dilekce_yaz("ENG-1", "29.12.2026", "Test & Sok. #5", "Çukur", "Ad Soyad:\nAdres:\nyok", 4)
 
 
-def test_dilekce_doldurulur():
-    metin = dilekceyi_doldur(DILEKCE, "Ayşe Işık", "Ev 1", "Kastamonu Belediyesi", (41.4, 33.8))
+@pytest.mark.parametrize("dilekce", [DILEKCE, DILEKCE.replace("İletişim:", "Adres:")])
+def test_dilekce_doldurulur(dilekce):
+    metin = dilekceyi_doldur(dilekce, "Ayşe Işık", "a@b.co", "Kastamonu Belediyesi", (41.4, 33.8))
     assert "KASTAMONU BELEDİYE BAŞKANLIĞI" in metin
-    assert "Ad Soyad: Ayşe Işık\nAdres: Ev 1\n" in metin and "İmza:" not in metin
+    assert "Ad Soyad: Ayşe Işık\nİletişim: a@b.co\n" in metin and "İmza:" not in metin
     assert "AÇIKLAMA: Ad Soyad:\nAdres:\nyok" in metin  # Kullanıcının kendi metni değişmez.
     assert metin.endswith("?q=41.40000,33.80000")
-    assert dilekceyi_doldur(DILEKCE) == DILEKCE
-    assert "Adres: Ev 1\nİmza:\n" in dilekceyi_doldur(DILEKCE, "Ayşe", "Ev 1", imza_yeri=True)
+    assert "İletişim: a@b.co\nİmza:\n" in dilekceyi_doldur(dilekce, "Ayşe", "a@b.co", imza_yeri=True)
 
 
 def test_linkler_metni_eksiksiz_tasir():

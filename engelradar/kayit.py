@@ -58,9 +58,8 @@ CREATE TABLE giris_denemesi (kimlik TEXT NOT NULL, zaman REAL NOT NULL);
 ALTER TABLE bildirim ADD COLUMN kullanici_id INTEGER REFERENCES kullanici(id) ON DELETE SET NULL;
 """
 
-# Sürüm 3: üyenin dilekçe adresi ve belediyeye gönderim kayıtları.
+# Sürüm 3: belediyeye gönderim kayıtları.
 SEMA_3 = """
-ALTER TABLE kullanici ADD COLUMN adres TEXT NOT NULL DEFAULT '';
 CREATE TABLE gonderim (
     id INTEGER PRIMARY KEY,
     no TEXT NOT NULL REFERENCES bildirim(no) ON DELETE CASCADE,
