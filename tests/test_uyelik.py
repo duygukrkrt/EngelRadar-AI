@@ -1,9 +1,11 @@
 import sqlite3
 from contextlib import closing
+from datetime import timedelta
 
 import pytest
 from test_uygulama import ac, alan, analize_gonder, dugme
 
+from engelradar import uyelik
 from engelradar.kayit import SEMA, Kayitlar
 from engelradar.uyelik import DENEME_SINIRI, Uyeler, UyelikHatasi, telefon_duzelt
 
@@ -104,3 +106,26 @@ def test_hesap_silinince_bildirim_sahipsiz_kalir(uyeler):
     bildirim = k.ekle("Çukur", "", "Test", None, 1, None, no_)
     uyeler.sil(no_)
     assert uyeler.bul(no_) is None and k.bul(bildirim)["kullanici_id"] is None
+
+
+def test_giris_hatirlanir_ve_cikista_biter(uyeler, monkeypatch):
+    anahtar = uyeler.oturum_baslat(uyeler.uye_ol("Ayşe", "Işık", "a@b.co", "", SIFRE))
+    monkeypatch.setattr("streamlit.runtime.context.ContextProxy.cookies", {"engelradar_oturum": anahtar})
+    at, ikinci_sekme = ac("Hesabım"), ac("Hesabım")
+    assert "Bildirimlerim" in [b.value for b in at.subheader]
+    dugme(at, "Çıkış").click().run()
+    assert not at.exception and uyeler.oturum_uyesi(anahtar) is None
+    for sayfa in (at.run(), ikinci_sekme.run(), ac("Hesabım")):
+        assert dugme(sayfa, "Giriş Yap") and "kullanici_id" not in sayfa.session_state
+
+
+def test_hatirlanan_giris_suresi_ve_silinen_hesap(uyeler, monkeypatch):
+    no = uyeler.uye_ol("A", "B", "a@b.co", "", SIFRE)
+    eski, yeni = uyeler.oturum_baslat(no), uyeler.oturum_baslat(no)
+    assert uyeler.oturum_uyesi(eski) == no and uyeler.oturum_uyesi("uydurma") is None
+    simdi = uyelik._simdi()
+    with monkeypatch.context() as m:
+        m.setattr(uyelik, "_simdi", lambda: simdi + timedelta(days=31))
+        assert uyeler.oturum_uyesi(eski) is None
+    uyeler.sil(no)
+    assert uyeler.oturum_uyesi(yeni) is None

@@ -69,6 +69,15 @@ CREATE TABLE gonderim (
 );
 """
 
+# Sürüm 4: hatırlanan girişler. Anahtarın kendisi değil özeti saklanır.
+SEMA_4 = """
+CREATE TABLE oturum (
+    ozet TEXT PRIMARY KEY,
+    kullanici_id INTEGER NOT NULL REFERENCES kullanici(id) ON DELETE CASCADE,
+    bitis REAL NOT NULL
+);
+"""
+
 # Hesabın kötüye kullanılmasını ve Gmail'in günlük sınırını aşmayı önler.
 GUNLUK_GONDERIM = 100
 
@@ -130,7 +139,10 @@ class Kayitlar:
             if surum < 3:
                 for komut in SEMA_3.split(";"):
                     bag.execute(komut)
-                bag.execute("PRAGMA user_version = 3")
+            if surum < 4:
+                for komut in SEMA_4.split(";"):
+                    bag.execute(komut)
+                bag.execute("PRAGMA user_version = 4")
 
     @staticmethod
     def _yaz(bag, no, zaman, sorun, aciklama, konum, nokta, risk, durum, foto, ornek=0):

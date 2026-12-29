@@ -14,6 +14,7 @@ EN_KISA_SIFRE = 8
 EN_UZUN_SIFRE = 128
 DENEME_SINIRI = 5
 BEKLEME = timedelta(minutes=15)
+OTURUM_GUNU = 30
 
 
 class UyelikHatasi(Exception):
@@ -34,6 +35,10 @@ def eposta_duzelt(eposta):
 
 def _ozet(sifre, tuz):
     return hashlib.scrypt(sifre.encode(), salt=tuz, n=2**14, r=8, p=1)
+
+
+def _anahtar_ozeti(anahtar):
+    return hashlib.sha256(anahtar.encode()).hexdigest()
 
 
 class Uyeler:
@@ -90,6 +95,27 @@ class Uyeler:
         with self._baglan() as bag:
             bag.execute("DELETE FROM giris_denemesi WHERE kimlik = ?", (temiz,))
         return uye["id"]
+
+    def oturum_baslat(self, kullanici_id):
+        """Girişi bu cihazda hatırlatacak anahtarı döndürür."""
+        anahtar, simdi = secrets.token_urlsafe(32), _simdi()
+        with self._baglan() as bag:
+            bag.execute("DELETE FROM oturum WHERE bitis < ?", (simdi.timestamp(),))
+            bag.execute("INSERT INTO oturum VALUES (?,?,?)",
+                        (_anahtar_ozeti(anahtar), kullanici_id,
+                         (simdi + timedelta(days=OTURUM_GUNU)).timestamp()))
+        return anahtar
+
+    def oturum_uyesi(self, anahtar):
+        """Anahtar geçerliyse kullanıcı numarası, değilse None."""
+        with self._baglan() as bag:
+            satir = bag.execute("SELECT kullanici_id FROM oturum WHERE ozet = ? AND bitis >= ?",
+                                (_anahtar_ozeti(anahtar), _simdi().timestamp())).fetchone()
+        return satir["kullanici_id"] if satir else None
+
+    def oturum_bitir(self, anahtar):
+        with self._baglan() as bag:
+            bag.execute("DELETE FROM oturum WHERE ozet = ?", (_anahtar_ozeti(anahtar),))
 
     def bul(self, kullanici_id):
         with self._baglan() as bag:

@@ -120,7 +120,7 @@ ruff check .
 - Dilekçede gönderenin ev adresi yoktur, adı ve hesabındaki e-posta veya telefon yazılır. Belediye bunu resmi başvuru saymayabilir.
 - E-posta, imzalı dilekçenin yerine geçmeyebilir. Ulaşmayan e-postaların uyarısı gönderen hesaba düşer.
 - E-posta ve telefon doğrulanmaz, unutulan şifre sıfırlanamaz.
-- Sayfa yenilenince yeniden giriş yapmak gerekir.
+- Giriş, tarayıcı çereziyle 30 gün hatırlanır. "Çıkış Yap" bunu hemen sona erdirir.
 - Panelde tek ortak şifre vardır, kişiye özel hesap yoktur.
 - Risk puanı bir öneridir, uzman değerlendirmesi yerine geçmez.
 - Fotoğraflar analiz için Google Gemini'ye gönderilir. Gerçek kullanıcı verisi toplamadan önce KVKK açısından değerlendirme gerekir.

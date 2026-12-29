@@ -13,10 +13,11 @@ from engelradar.ayar import ayar_oku
 from engelradar.dilekce import dilekceyi_doldur
 from engelradar.fotograf import fotograf_hazirla
 from engelradar.kayit import COZULDU, INCELEMEDE, YONLENDIRILDI, Kayitlar, tarih_yaz
-from engelradar.uyelik import EN_KISA_SIFRE, EN_UZUN_SIFRE, Uyeler, UyelikHatasi
+from engelradar.uyelik import EN_KISA_SIFRE, EN_UZUN_SIFRE, OTURUM_GUNU, Uyeler, UyelikHatasi
 
 VATANDAS, TAKIP, PANEL = "🧑 Vatandaş Portalı", "🔎 Bildirim Takibi", "🏛️ Belediye Paneli"
 HESAP = "👤 Hesabım"
+CEREZ = "engelradar_oturum"
 
 
 def giren_uye(kayitlar):
@@ -311,21 +312,46 @@ def uyelik_sekmeleri(kayitlar):
         uyelik_formu(Uyeler(kayitlar))
 
 
-def oturum_ac(kullanici_id):
+def oturum_ac(uyeler, kullanici_id):
+    st.session_state.pop("cikis_yapildi", None)
     st.session_state["kullanici_id"] = kullanici_id
+    st.session_state["oturum"] = uyeler.oturum_baslat(kullanici_id)
     st.rerun()
 
 
-def oturum_kapat():
+def oturum_kapat(uyeler):
     """Ortak bilgisayarda sonraki kişiye bilgi kalmaması için bütün oturumu boşaltır."""
+    for anahtar in (st.session_state.get("oturum"), st.context.cookies.get(CEREZ)):
+        if anahtar:
+            uyeler.oturum_bitir(anahtar)
     st.session_state.clear()
+    st.session_state["cikis_yapildi"] = True
     st.rerun()
+
+
+def oturumu_hatirla(uyeler):
+    """Sayfa yenilenince girişi çerezden geri getirir, çıkış yapılınca çerezi siler."""
+    durum = st.session_state
+    if "oturum" in durum and not uyeler.oturum_uyesi(durum["oturum"]):
+        durum.clear()  # Süre doldu veya başka sekmede çıkış yapıldı.
+    anahtar = st.context.cookies.get(CEREZ, "")
+    if "kullanici_id" not in durum and (kullanici_id := uyeler.oturum_uyesi(anahtar)):
+        durum["kullanici_id"], durum["oturum"] = kullanici_id, anahtar
+    if "oturum" in durum:
+        deger, sure = durum["oturum"], OTURUM_GUNU * 24 * 3600
+    elif "cikis_yapildi" in durum:
+        deger, sure = "", 0
+    else:
+        return
+    st.html(f"""<script>document.cookie = "{CEREZ}={deger}; Max-Age={sure}; Path=/; SameSite=Strict"
+        + (location.protocol === "https:" ? "; Secure" : "");</script>""", unsafe_allow_javascript=True)
 
 
 def giris_formu(uyeler):
     with st.form("uye_girisi"):
         kimlik = st.text_input("E-posta veya telefon", max_chars=120, autocomplete="username")
         sifre = st.text_input("Şifre", type="password", autocomplete="current-password")
+        st.caption(f"Girişiniz bu cihazda {OTURUM_GUNU} gün açık kalır. Ortak bilgisayarda işiniz bitince çıkış yapın.")
         gonderildi = st.form_submit_button("Giriş Yap")
     if gonderildi:
         try:
@@ -333,7 +359,7 @@ def giris_formu(uyeler):
         except UyelikHatasi as hata:
             st.error(str(hata))
         else:
-            oturum_ac(kullanici_id)
+            oturum_ac(uyeler, kullanici_id)
 
 
 def uyelik_formu(uyeler):
@@ -358,7 +384,7 @@ def uyelik_formu(uyeler):
         except UyelikHatasi as hata:
             st.error(str(hata))
         else:
-            oturum_ac(kullanici_id)
+            oturum_ac(uyeler, kullanici_id)
 
 
 def uye_bildirimleri(kayitlar, uye):
@@ -379,14 +405,14 @@ def uye_bildirimleri(kayitlar, uye):
     st.subheader("Hesap")
     st.text(f"{uye['ad']} {uye['soyad']}\n" + "\n".join(filter(None, (uye["eposta"], uye["telefon"]))))
     if st.button("Çıkış Yap"):
-        oturum_kapat()
+        oturum_kapat(Uyeler(kayitlar))
     with st.expander("Hesabımı sil"):
         st.write("Adınız, iletişim bilgileriniz ve şifreniz silinir. Bildirimleriniz ve fotoğrafları "
                  "adınıza bağlı olmadan kalır.")
         onay = st.checkbox("Hesabımı silmek istiyorum")
         if st.button("Hesabı Kalıcı Olarak Sil", disabled=not onay):
             Uyeler(kayitlar).sil(uye["id"])
-            oturum_kapat()
+            oturum_kapat(Uyeler(kayitlar))
 
 
 # ================================================================ BELEDİYE PANELİ
@@ -492,6 +518,8 @@ def bildirim_detayi(kayitlar, liste):
 # ================================================================ UYGULAMA
 st.set_page_config(page_title="EngelRadar AI", page_icon="♿", layout="wide")
 stil_uygula()
+kayitlar = Kayitlar()
+oturumu_hatirla(Uyeler(kayitlar))
 
 with st.sidebar:
     st.html('<div class="brand">♿ Engel<span>Radar</span> AI</div>'
@@ -501,4 +529,4 @@ with st.sidebar:
     st.caption("Prototip" if eposta.gercek_mi() else "Prototip. Test modunda belediyeye e-posta gitmez.")
 
 {VATANDAS: vatandas_sayfasi, HESAP: hesap_sayfasi,
- TAKIP: takip_sayfasi, PANEL: panel_sayfasi}[sayfa](Kayitlar())
+ TAKIP: takip_sayfasi, PANEL: panel_sayfasi}[sayfa](kayitlar)

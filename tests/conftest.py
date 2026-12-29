@@ -27,3 +27,9 @@ def yalitilmis_ortam(tmp_path, monkeypatch):
         monkeypatch.delenv(f"ENGELRADAR_{ad}", raising=False)
     monkeypatch.setattr("smtplib.SMTP_SSL", _ag_yok)
     monkeypatch.setenv("ENGELRADAR_ADRES_URL", "")
+
+
+@pytest.fixture(autouse=True)
+def cerezsiz(monkeypatch):
+    """Test ortamında tarayıcı yoktur, çerezler boş başlar."""
+    monkeypatch.setattr("streamlit.runtime.context.ContextProxy.cookies", {})
