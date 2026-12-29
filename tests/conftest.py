@@ -15,7 +15,8 @@ def resim(bicim="PNG", boyut=(60, 40), gps=None):
 
 @pytest.fixture(autouse=True)
 def yalitilmis_ortam(tmp_path, monkeypatch):
-    """Testler gerçek veritabanına, anahtara veya şifreye dokunmaz."""
+    """Testler gerçek veritabanına, anahtara, şifreye veya adres servisine dokunmaz."""
     monkeypatch.setenv("ENGELRADAR_DB", str(tmp_path / "test.db"))
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("ENGELRADAR_PANEL_SIFRESI", raising=False)
+    monkeypatch.setenv("ENGELRADAR_ADRES_URL", "")

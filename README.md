@@ -14,6 +14,7 @@ Hacktoberfest Hackathon'unda (MLH x GDG) 6 saatte takım olarak geliştirildi.
 
 - Fotoğraf yükleme ve konumu adres yazarak, haritadan veya telefonun konumundan verme
 - Fotoğrafta konum bilgisi varsa haritada otomatik işaretleme
+- Seçilen noktanın adresini otomatik yazma, gerekirse elle düzeltme
 - Gemini ile sorun adı, açıklama ve 1-5 arası risk puanı önerisi
 - Kaydetmeden önce öneriyi düzeltme
 - Dilekçe metnini indirme ve `ENG-XXXXXX` biçiminde takip numarası
@@ -43,12 +44,13 @@ cd EngelRadar-AI
 pip install -r requirements.txt
 ```
 
-Ayarlar ortam değişkenleriyle yapılır. İkisi de isteğe bağlıdır. Anahtarı ve şifreyi koda yazma.
+Ayarlar ortam değişkenleriyle yapılır. Hepsi isteğe bağlıdır. Anahtarı ve şifreyi koda yazma.
 
 | Değişken | Ne işe yarar |
 | --- | --- |
 | `GEMINI_API_KEY` | Fotoğraf analizi. [Google AI Studio](https://aistudio.google.com/apikey)'dan alınır. |
 | `ENGELRADAR_PANEL_SIFRESI` | Belediye panelinin şifresi. Tanımlı değilse paneli herkes açabilir. |
+| `ENGELRADAR_ADRES_URL` | Adres servisinin adresi. Boş bırakılırsa adres otomatik yazılmaz. Tanımlı değilse OpenStreetMap Nominatim kullanılır. |
 
 ```bash
 # Windows (PowerShell)
@@ -76,6 +78,7 @@ engelradar/
   analiz.py         Gemini ile fotoğraf analizi
   fotograf.py       Fotoğrafı doğrulama, küçültme, konumunu okuma
   kayit.py          SQLite kayıtları ve durum geçmişi
+  adres.py          Harita noktasından adres bulma
   dilekce.py        Dilekçe metni
   harita.py         Haritalar ve konum düğmesi
   arayuz.py         Ortak stil ve rozetler
@@ -96,6 +99,7 @@ ruff check .
 - Panelde tek ortak şifre vardır, kişiye özel hesap yoktur.
 - Risk puanı bir öneridir, uzman değerlendirmesi yerine geçmez.
 - Fotoğraflar analiz için Google Gemini'ye gönderilir. Gerçek kullanıcı verisi toplamadan önce KVKK açısından değerlendirme gerekir.
+- Adresler OpenStreetMap'in ücretsiz [Nominatim](https://operations.osmfoundation.org/policies/nominatim/) servisinden gelir. Seçilen nokta bu servise gönderilir. Servis, uygulamanın bütün kullanıcıları için toplam saniyede en fazla bir istek kabul eder, toplu sorgu ve yazarken adres tamamlama yasaktır. Çok kullanıcılı yayında kendi sunucun veya ücretli bir servis gerekir.
 - Haritalar internet bağlantısı ister.
 
 ## Teknolojiler

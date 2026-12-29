@@ -7,6 +7,7 @@ import os
 import streamlit as st
 
 from engelradar import harita
+from engelradar.adres import adres_bul
 from engelradar.analiz import AnalizHatasi, analiz_et
 from engelradar.arayuz import durum_rozet, risk_rozet, stil_uygula, ust_baslik
 from engelradar.fotograf import fotograf_hazirla
@@ -17,6 +18,19 @@ VATANDAS, TAKIP, PANEL = "🧑 Vatandaş Portalı", "🔎 Bildirim Takibi", "�
 
 def nokta_sec(nokta):
     st.session_state["nokta"] = nokta
+    st.session_state["adres_sorulacak"] = True
+
+
+def adresi_doldur(kutu):
+    """Yeni seçilen noktanın adresini kutuya yazar. Kullanıcının kendi yazdığı metne dokunmaz."""
+    if not st.session_state.pop("adres_sorulacak", False):
+        return
+    if st.session_state.get(kutu, "").strip() not in ("", st.session_state.get("bulunan_adres")):
+        return
+    with st.spinner("Adres bulunuyor..."):
+        adres = adres_bul(st.session_state["nokta"])
+    st.session_state["bulunan_adres"] = adres
+    st.session_state[kutu] = adres or ""
 
 
 # ================================================================ VATANDAŞ PORTALI
@@ -69,6 +83,7 @@ def bildirim_formu(kayitlar):
     if foto:
         st.image(foto, caption="Yüklenen görsel", width="stretch")
 
+    adresi_doldur(f"konum_{sira}")
     konum = st.text_input("📍 Konum / Adres (haritada işaretlerseniz isteğe bağlı)", placeholder="Örn: Merkez Mah. Atatürk Cad. No:12",
                           max_chars=200, key=f"konum_{sira}").strip()
     nokta_alani(sira)
@@ -111,6 +126,7 @@ def nokta_alani(sira):
     st.markdown("**Haritada işaretleyin**")
     if nokta := harita.konum_dugmesi():
         nokta_sec(nokta)
+        st.rerun()  # Adres kutusu yukarıda, dolması için sayfa baştan çizilir.
     tik = harita.konum_secici(st.session_state.get("nokta"), f"secici_{sira}")
     # Harita son tıklamayı her yenilemede tekrar bildirir, yalnızca yeni tıklama dikkate alınır.
     if tik and tik != st.session_state.get("son_tik"):
@@ -118,7 +134,8 @@ def nokta_alani(sira):
         nokta_sec(tik)
         st.rerun()
     if nokta := st.session_state.get("nokta"):
-        st.caption(f"Seçilen nokta: {nokta[0]:.5f}, {nokta[1]:.5f}. Değiştirmek için haritaya dokunun.")
+        st.caption(f"Seçilen nokta: {nokta[0]:.5f}, {nokta[1]:.5f}. Değiştirmek için haritaya dokunun. "
+                   "Adres OpenStreetMap'ten bulunur, yanlışsa yukarıda düzeltin.")
     else:
         st.caption("Nokta seçmezseniz bildirim kaydedilir ama haritada görünmez.")
 
@@ -155,7 +172,8 @@ def onay_formu(kayitlar, foto, konum):
         return
     st.session_state["son_kayit"] = kayitlar.ekle(
         sorun, aciklama, konum, st.session_state.get("nokta"), risk, foto)
-    for ad in ("taslak", "foto", "foto_kimlik", "nokta", "son_tik"):
+    for ad in ("taslak", "foto", "foto_kimlik", "nokta", "son_tik", "adres_sorulacak",
+               "bulunan_adres"):
         st.session_state.pop(ad, None)
     st.session_state["form_no"] += 1
     st.rerun()
