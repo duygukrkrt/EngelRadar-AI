@@ -30,13 +30,15 @@ def test_kurulum_anahtari_kaydeder_dener_ve_gostermez(monkeypatch, capsys, hata,
             raise hata
     monkeypatch.setattr(ayar.getpass, "getpass", lambda _: f"\x16{ANAHTAR}\r")
     monkeypatch.setattr(analiz, "baglantiyi_dene", dene)
+    monkeypatch.setattr(ayar, "dogrudan_dene", lambda _: (401, "NEDEN_KODU"))
     ayar.main()
     cikti = capsys.readouterr().out
     assert beklenen in cikti and ANAHTAR not in cikti
+    assert ("NEDEN_KODU" in cikti) == bool(hata)
     assert ayar.ayar_oku("GEMINI_API_KEY") == ANAHTAR
 
 
-@pytest.mark.parametrize("girilen", ["", "anahtarın", "kısa"])
+@pytest.mark.parametrize("girilen", ["", "anahtarın", "kısa", ANAHTAR * 2])
 def test_anahtara_benzemeyen_kaydedilmez(monkeypatch, girilen):
     monkeypatch.setattr(ayar.getpass, "getpass", lambda _: girilen)
     assert ayar.main() == 1

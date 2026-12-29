@@ -70,6 +70,7 @@ def _istemci(anahtar):
     if not anahtar.isascii():
         raise AnalizHatasi("GEMINI_API_KEY gerçek bir anahtar değil, Türkçe harf içeriyor.")
     return genai.Client(
+        vertexai=False,
         api_key=anahtar,
         http_options=genai.types.HttpOptions(
             timeout=ZAMAN_ASIMI_MS,
