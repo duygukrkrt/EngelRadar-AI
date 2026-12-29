@@ -29,8 +29,8 @@ def alan(at, etiket):
     return next(a for a in at.text_input if etiket in a.label)
 
 
-def analize_gonder(konum="Test Sok.", foto=None, nokta=None):
-    at = ac()
+def analize_gonder(konum="Test Sok.", foto=None, nokta=None, at=None):
+    at = at or ac()
     if nokta:
         at.session_state["nokta"] = nokta
     at.file_uploader[0].upload("a.png", foto or resim(), "image/png")

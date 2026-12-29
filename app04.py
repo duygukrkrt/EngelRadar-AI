@@ -13,8 +13,16 @@ from engelradar.ayar import ayar_oku
 from engelradar.dilekce import dilekceyi_doldur
 from engelradar.fotograf import fotograf_hazirla
 from engelradar.kayit import COZULDU, INCELEMEDE, YONLENDIRILDI, Kayitlar, tarih_yaz
+from engelradar.uyelik import EN_KISA_SIFRE, EN_UZUN_SIFRE, Uyeler, UyelikHatasi
 
 VATANDAS, TAKIP, PANEL = "🧑 Vatandaş Portalı", "🔎 Bildirim Takibi", "🏛️ Belediye Paneli"
+HESAP = "👤 Hesabım"
+
+
+def giren_uye(kayitlar):
+    """Giriş yapmış üyenin bilgileri, giriş yoksa None."""
+    kullanici_id = st.session_state.get("kullanici_id")
+    return Uyeler(kayitlar).bul(kullanici_id) if kullanici_id else None
 
 
 def nokta_sec(nokta):
@@ -77,9 +85,10 @@ def gonderme_alani(kayitlar, kayit):
     secilen = st.selectbox("Belediye", adlar, index=adlar.index(yakin.ad if yakin else diger))
     belediye = belediyeler.get(secilen)
 
-    ad = st.text_input("Adınız ve soyadınız", max_chars=80, autocomplete="name").strip()
+    uye = giren_uye(kayitlar)
+    ad = st.text_input("Adınız ve soyadınız", f"{uye['ad']} {uye['soyad']}" if uye else "", max_chars=130, autocomplete="name").strip()
     adres = st.text_input("Kendi adresiniz", max_chars=200, autocomplete="street-address").strip()
-    st.caption("Adınız ve adresiniz yalnızca dilekçeye yazılır, bu uygulamada saklanmaz.")
+    st.caption("Buraya yazdığınız ad ve adres yalnızca dilekçeye eklenir, bu ekrandan kaydedilmez.")
 
     bilgiler = (kayit["dilekce"], ad, adres, belediye.ad if belediye else "", nokta)
     metin = dilekceyi_doldur(*bilgiler)
@@ -120,6 +129,9 @@ def gonderme_alani(kayitlar, kayit):
 def bildirim_formu(kayitlar):
     sira = st.session_state.setdefault("form_no", 0)  # Artınca bütün form alanları boşalır.
     st.subheader("📝 Sorun Bildirim Formu")
+    if not st.session_state.get("kullanici_id"):
+        st.caption("Üye olmadan da bildirebilirsiniz. Önce Hesabım sayfasından giriş yaparsanız "
+                   "bildirimleriniz hesabınızda toplanır.")
     yuklenen = st.file_uploader("Sorunun fotoğrafı (JPG veya PNG)", type=["jpg", "jpeg", "png"],
                                 max_upload_size=20, key=f"foto_{sira}")
     st.caption("Fotoğraf, analiz için Google Gemini'ye gönderilir ve bu uygulamada saklanır. "
@@ -217,7 +229,8 @@ def onay_formu(kayitlar, foto, konum):
                    "Lütfen adresi yazın veya haritada bir nokta seçin.")
         return
     st.session_state["son_kayit"] = kayitlar.ekle(
-        sorun, aciklama, konum, st.session_state.get("nokta"), risk, foto)
+        sorun, aciklama, konum, st.session_state.get("nokta"), risk, foto,
+        st.session_state.get("kullanici_id"))
     for ad in ("taslak", "foto", "foto_kimlik", "nokta", "son_tik", "adres_sorulacak",
                "bulunan_adres"):
         st.session_state.pop(ad, None)
@@ -246,6 +259,96 @@ def takip_sayfasi(kayitlar):
     st.html(f'<div class="card"><h3>{html.escape(kayit["sorun"])}</h3>'
             f'{risk_rozet(kayit["risk"])} {durum_rozet(kayit["durum"])}</div>')
     gecmis_goster(kayitlar, kayit["no"])
+
+
+# ================================================================ HESABIM
+def hesap_sayfasi(kayitlar):
+    ust_baslik("VATANDAŞ HESABI", "Bildirimleriniz <em>tek yerde.</em>",
+               "E-posta adresiniz veya telefon numaranızla giriş yapın.")
+    uye = giren_uye(kayitlar)
+    if uye:
+        uye_bildirimleri(kayitlar, uye)
+        return
+    giris, kayit = st.tabs(["Giriş Yap", "Üye Ol"])
+    with giris:
+        giris_formu(Uyeler(kayitlar))
+    with kayit:
+        uyelik_formu(Uyeler(kayitlar))
+
+
+def oturum_ac(kullanici_id):
+    st.session_state["kullanici_id"] = kullanici_id
+    st.rerun()
+
+
+def oturum_kapat():
+    """Ortak bilgisayarda sonraki kişiye bilgi kalmaması için bütün oturumu boşaltır."""
+    st.session_state.clear()
+    st.rerun()
+
+
+def giris_formu(uyeler):
+    with st.form("uye_girisi"):
+        kimlik = st.text_input("E-posta veya telefon", max_chars=120, autocomplete="username")
+        sifre = st.text_input("Şifre", type="password", autocomplete="current-password")
+        gonderildi = st.form_submit_button("Giriş Yap")
+    if gonderildi:
+        try:
+            kullanici_id = uyeler.giris(kimlik, sifre)
+        except UyelikHatasi as hata:
+            st.error(str(hata))
+        else:
+            oturum_ac(kullanici_id)
+
+
+def uyelik_formu(uyeler):
+    with st.form("uye_kaydi"):
+        ad = st.text_input("Ad", max_chars=60, autocomplete="given-name")
+        soyad = st.text_input("Soyad", max_chars=60, autocomplete="family-name")
+        st.markdown("E-posta veya telefondan **en az biri** gerekli. İkisini de yazabilirsiniz.")
+        eposta = st.text_input("E-posta", max_chars=120, autocomplete="email")
+        telefon = st.text_input("Telefon", max_chars=20, placeholder="05XX XXX XX XX", autocomplete="tel")
+        sifre = st.text_input(f"Şifre belirleyin (en az {EN_KISA_SIFRE} karakter)", type="password",
+                              max_chars=EN_UZUN_SIFRE, autocomplete="new-password")
+        tekrar = st.text_input("Şifre tekrar", type="password", max_chars=EN_UZUN_SIFRE,
+                               autocomplete="new-password")
+        st.caption("Bilgileriniz yalnızca bu uygulamada saklanır. Hesabınızı istediğiniz zaman "
+                   "silebilirsiniz. Şifrenizi unutursanız şimdilik sıfırlanamaz, not edin.")
+        gonderildi = st.form_submit_button("Üye Ol")
+    if gonderildi:
+        try:
+            if sifre != tekrar:
+                raise UyelikHatasi("İki şifre aynı değil.")
+            kullanici_id = uyeler.uye_ol(ad, soyad, eposta, telefon, sifre)
+        except UyelikHatasi as hata:
+            st.error(str(hata))
+        else:
+            oturum_ac(kullanici_id)
+
+
+def uye_bildirimleri(kayitlar, uye):
+    st.subheader("Bildirimlerim")
+    liste = [k for k in kayitlar.listele() if k["kullanici_id"] == uye["id"]]
+    if liste:
+        bildirim_tablosu(liste)
+        no = st.selectbox("Bildirim seçin", [k["no"] for k in liste])
+        st.markdown("**Durum geçmişi**")
+        gecmis_goster(kayitlar, no)
+        gonderme_alani(kayitlar, next(k for k in liste if k["no"] == no))
+    else:
+        st.info("Henüz bildiriminiz yok. Vatandaş Portalı sayfasından ilk bildiriminizi yapabilirsiniz.")
+    st.divider()
+    st.subheader("Hesap")
+    st.text(f"{uye['ad']} {uye['soyad']}\n" + "\n".join(filter(None, (uye["eposta"], uye["telefon"]))))
+    if st.button("Çıkış Yap"):
+        oturum_kapat()
+    with st.expander("Hesabımı sil"):
+        st.write("Adınız, iletişim bilgileriniz ve şifreniz silinir. Bildirimleriniz ve fotoğrafları "
+                 "adınıza bağlı olmadan kalır.")
+        onay = st.checkbox("Hesabımı silmek istiyorum")
+        if st.button("Hesabı Kalıcı Olarak Sil", disabled=not onay):
+            Uyeler(kayitlar).sil(uye["id"])
+            oturum_kapat()
 
 
 # ================================================================ BELEDİYE PANELİ
@@ -355,8 +458,9 @@ stil_uygula()
 with st.sidebar:
     st.html('<div class="brand">♿ Engel<span>Radar</span> AI</div>'
             '<div class="tag">Kentsel erişilebilirlik bildirimi</div>')
-    sayfa = st.radio("Sayfa", [VATANDAS, TAKIP, PANEL], label_visibility="collapsed")
+    sayfa = st.radio("Sayfa", [VATANDAS, HESAP, TAKIP, PANEL], label_visibility="collapsed")
     st.divider()
     st.caption("Prototip. Dilekçeyi belediyeye siz gönderirsiniz.")
 
-{VATANDAS: vatandas_sayfasi, TAKIP: takip_sayfasi, PANEL: panel_sayfasi}[sayfa](Kayitlar())
+{VATANDAS: vatandas_sayfasi, HESAP: hesap_sayfasi,
+ TAKIP: takip_sayfasi, PANEL: panel_sayfasi}[sayfa](Kayitlar())

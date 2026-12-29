@@ -41,6 +41,23 @@ CREATE TABLE durum_gecmisi (
 );
 """
 
+# Sürüm 2: vatandaş hesapları. Eski veritabanlarına da uygulanır, kayıtlara dokunmaz.
+SEMA_2 = """
+CREATE TABLE kullanici (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ad TEXT NOT NULL,
+    soyad TEXT NOT NULL,
+    eposta TEXT UNIQUE,
+    telefon TEXT UNIQUE,
+    tuz BLOB NOT NULL,
+    ozet BLOB NOT NULL,
+    zaman TEXT NOT NULL,
+    CHECK (eposta IS NOT NULL OR telefon IS NOT NULL)
+);
+CREATE TABLE giris_denemesi (kimlik TEXT NOT NULL, zaman REAL NOT NULL);
+ALTER TABLE bildirim ADD COLUMN kullanici_id INTEGER REFERENCES kullanici(id) ON DELETE SET NULL;
+"""
+
 ORNEKLER = [
     ("ENG-482910", "2026-10-24T10:00:00+03:00", "Tıkalı Yağmur Gideri",
      "Gider tıkandığı için su birikiyor, yaya ve engelli geçişi engelleniyor.",
@@ -69,7 +86,7 @@ class Kayitlar:
         self._kur()
 
     @contextmanager
-    def _baglan(self):
+    def baglan(self):
         bag = sqlite3.connect(self.yol, timeout=10, isolation_level=None)
         bag.row_factory = sqlite3.Row
         try:
@@ -85,46 +102,51 @@ class Kayitlar:
             bag.close()
 
     def _kur(self):
-        with self._baglan() as bag:
-            if bag.execute("PRAGMA user_version").fetchone()[0]:
-                return
-            for komut in SEMA.split(";"):
-                bag.execute(komut)
-            for no, zaman, sorun, aciklama, konum, enlem, boylam, risk, durum in ORNEKLER:
-                self._yaz(bag, no, zaman, sorun, aciklama, konum, (enlem, boylam),
-                          risk, durum, None, ornek=1)
-            bag.execute("PRAGMA user_version = 1")
+        with self.baglan() as bag:
+            surum = bag.execute("PRAGMA user_version").fetchone()[0]
+            if surum < 1:
+                for komut in SEMA.split(";"):
+                    bag.execute(komut)
+                for no, zaman, sorun, aciklama, konum, enlem, boylam, risk, durum in ORNEKLER:
+                    self._yaz(bag, no, zaman, sorun, aciklama, konum, (enlem, boylam),
+                              risk, durum, None, ornek=1)
+            if surum < 2:
+                for komut in SEMA_2.split(";"):
+                    bag.execute(komut)
+                bag.execute("PRAGMA user_version = 2")
 
     @staticmethod
     def _yaz(bag, no, zaman, sorun, aciklama, konum, nokta, risk, durum, foto, ornek=0):
         enlem, boylam = nokta or (None, None)
         dilekce = dilekce_yaz(no, tarih_yaz(zaman), konum, sorun, aciklama, risk)
         bag.execute(
-            "INSERT INTO bildirim VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO bildirim (no, zaman, sorun, aciklama, konum, enlem, boylam, risk, durum,"
+            " dilekce, foto, ornek) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (no, zaman, sorun, aciklama, konum, enlem, boylam, risk, durum, dilekce, foto, ornek),
         )
         bag.execute("INSERT INTO durum_gecmisi (no, zaman, durum) VALUES (?,?,?)",
                     (no, zaman, durum))
 
-    def ekle(self, sorun, aciklama, konum, nokta, risk, foto):
+    def ekle(self, sorun, aciklama, konum, nokta, risk, foto, kullanici_id=None):
         """Bildirimi kaydeder ve takip numarasını döndürür."""
         sorun, konum = sorun.strip(), konum.strip()
         if not sorun or not konum:
             raise ValueError("Sorun ve konum boş olamaz")
-        with self._baglan() as bag:
+        with self.baglan() as bag:
             while True:
                 no = f"ENG-{secrets.randbelow(900_000) + 100_000}"
                 if not bag.execute("SELECT 1 FROM bildirim WHERE no = ?", (no,)).fetchone():
                     break
             self._yaz(bag, no, _simdi(), sorun, aciklama.strip(), konum, nokta, risk, YENI, foto)
+            bag.execute("UPDATE bildirim SET kullanici_id = ? WHERE no = ?", (kullanici_id, no))
         return no
 
     def listele(self):
         """Yeniden eskiye bütün bildirimler. Fotoğraf dahil değildir, `foto` ile okunur."""
-        with self._baglan() as bag:
+        with self.baglan() as bag:
             return [dict(s) for s in bag.execute(
                 "SELECT no, zaman, sorun, aciklama, konum, enlem, boylam, risk, durum,"
-                " dilekce, ornek FROM bildirim ORDER BY zaman DESC, rowid DESC")]
+                " dilekce, ornek, kullanici_id FROM bildirim ORDER BY zaman DESC, rowid DESC")]
 
     def bul(self, no):
         no = no.strip().upper()
@@ -133,12 +155,12 @@ class Kayitlar:
         return next((k for k in self.listele() if k["no"] == no), None)
 
     def foto(self, no):
-        with self._baglan() as bag:
+        with self.baglan() as bag:
             satir = bag.execute("SELECT foto FROM bildirim WHERE no = ?", (no,)).fetchone()
         return satir["foto"] if satir else None
 
     def gecmis(self, no):
-        with self._baglan() as bag:
+        with self.baglan() as bag:
             return [dict(s) for s in bag.execute(
                 "SELECT zaman, durum FROM durum_gecmisi WHERE no = ? ORDER BY id", (no,))]
 
@@ -146,7 +168,7 @@ class Kayitlar:
         """Durumu günceller. Durum zaten aynıysa geçmişe satır eklemez ve False döndürür."""
         if durum not in DURUMLAR:
             raise ValueError(f"Bilinmeyen durum: {durum}")
-        with self._baglan() as bag:
+        with self.baglan() as bag:
             degisti = bag.execute("UPDATE bildirim SET durum = ? WHERE no = ? AND durum <> ?",
                                   (durum, no, durum)).rowcount
             if degisti:
@@ -155,5 +177,5 @@ class Kayitlar:
         return bool(degisti)
 
     def ornekleri_sil(self):
-        with self._baglan() as bag:
+        with self.baglan() as bag:
             bag.execute("DELETE FROM bildirim WHERE ornek = 1")

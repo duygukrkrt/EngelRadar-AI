@@ -20,6 +20,12 @@ Hacktoberfest Hackathon'unda (MLH x GDG) 6 saatte takım olarak geliştirildi.
 - Dilekçeyi kullanıcının kendi WhatsApp, Gmail veya e-posta uygulamasında hazır açma
 - Dilekçeyi ve fotoğrafı indirme, `ENG-XXXXXX` biçiminde takip numarası
 
+**Vatandaş hesabı (isteğe bağlı)**
+
+- Ad, soyad, şifre ve e-posta veya telefondan en az biriyle üyelik
+- Kendi bildirimlerini ve durumlarını tek sayfada görme
+- Hesabı silme
+
 **Bildirim takibi**
 
 - Takip numarasıyla güncel durumu ve durum geçmişini görme
@@ -82,6 +88,7 @@ engelradar/
   gonder.py         WhatsApp ve e-posta bağlantıları
   harita.py         Haritalar ve konum düğmesi
   ayar.py           Ayarları okuma ve anahtarı kaydetme
+  uyelik.py         Vatandaş hesapları ve şifre kontrolü
   arayuz.py         Ortak stil ve rozetler
 tests/              Otomatik testler
 ```
@@ -98,6 +105,8 @@ ruff check .
 
 - Uygulama kullanıcı adına bir şey göndermez. Dilekçe kullanıcının kendi hesabında açılır, fotoğrafı ekleyip göndermek kullanıcıya kalır.
 - Hazır iletişim bilgisi yalnızca Kastamonu Belediyesi için vardır (WhatsApp). Diğer belediyelerde e-posta adresini kullanıcı yazar.
+- E-posta ve telefon doğrulanmaz, unutulan şifre sıfırlanamaz. İkisi için de mesaj gönderen bir servis gerekir.
+- Sayfa yenilenince yeniden giriş yapmak gerekir.
 - Panelde tek ortak şifre vardır, kişiye özel hesap yoktur.
 - Risk puanı bir öneridir, uzman değerlendirmesi yerine geçmez.
 - Fotoğraflar analiz için Google Gemini'ye gönderilir. Gerçek kullanıcı verisi toplamadan önce KVKK açısından değerlendirme gerekir.
